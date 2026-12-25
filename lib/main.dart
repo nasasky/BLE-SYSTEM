@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/splash_poster_page.dart';
+import 'widgets/apple_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -12,18 +13,16 @@ class LocateApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF167D74);
     return MaterialApp(
       title: '寻迹',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          surface: const Color(0xFFF7F8F7),
+          seedColor: AppleColors.brand,
+          surface: AppleColors.systemGroupedBg,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF7F8F7),
-        fontFamily: 'Roboto',
+        scaffoldBackgroundColor: AppleColors.systemGroupedBg,
         appBarTheme: const AppBarTheme(
           backgroundColor: Colors.transparent,
           elevation: 0,

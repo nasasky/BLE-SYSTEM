@@ -1,136 +1,123 @@
 import 'package:material_ui/material_ui.dart';
 
-class TrackPage extends StatelessWidget {
+import '../widgets/apple_ui.dart';
+
+class TrackPage extends StatefulWidget {
   const TrackPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(22, 24, 22, 118),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '轨迹',
-                    style: Theme.of(context).textTheme.headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 5),
-                  const Text('回看走过的路', style: TextStyle(color: Colors.black54)),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      _FilterChip(label: '全部', selected: true),
-                      const SizedBox(width: 8),
-                      const _FilterChip(label: '本周'),
-                      const SizedBox(width: 8),
-                      const _FilterChip(label: '本月'),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.fromLTRB(22, 34, 22, 30),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(26),
-                      border: Border.all(color: const Color(0xFFE9ECEA)),
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 86,
-                          height: 86,
-                          decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: 0.08),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.route_rounded,
-                            size: 38,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 19),
-                        Text(
-                          '还没有轨迹记录',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          '开启轨迹记录后，行走路线和定位点会保存在这里。',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.black54, height: 1.5),
-                        ),
-                        const SizedBox(height: 21),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF4F6F5),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.info_outline_rounded,
-                                size: 17,
-                                color: Colors.black45,
-                              ),
-                              SizedBox(width: 7),
-                              Text(
-                                '轨迹记录功能将在下一阶段接入',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.black54,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  State<TrackPage> createState() => _TrackPageState();
 }
 
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, this.selected = false});
-
-  final String label;
-  final bool selected;
+class _TrackPageState extends State<TrackPage> {
+  int _filterIndex = 0;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-    decoration: BoxDecoration(
-      color: selected ? Theme.of(context).colorScheme.primary : Colors.white,
-      borderRadius: BorderRadius.circular(30),
-      border: selected ? null : Border.all(color: const Color(0xFFE5E9E7)),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: selected ? Colors.white : Colors.black54,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-      ),
+  Widget build(BuildContext context) => SafeArea(
+    child: CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 118),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '轨迹',
+                  style: TextStyle(
+                    color: AppleColors.label,
+                    fontSize: 32,
+                    height: 1.15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.8,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '回看走过的路',
+                  style: TextStyle(
+                    color: AppleColors.secondaryLabel,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                AppleSegmentedControl(
+                  labels: const ['全部', '本周', '本月'],
+                  selectedIndex: _filterIndex,
+                  onChanged: (index) => setState(() => _filterIndex = index),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(24, 36, 24, 32),
+                  decoration: appleCardDecoration(radius: 24),
+                  child: Column(
+                    children: [
+                      const AppleIconBadge(
+                        icon: Icons.route_rounded,
+                        color: AppleColors.brand,
+                        size: 72,
+                        iconSize: 34,
+                        radius: 22,
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        '还没有轨迹记录',
+                        style: TextStyle(
+                          color: AppleColors.label,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        '开启轨迹记录后，行走路线和定位点会保存在这里。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppleColors.secondaryLabel,
+                          fontSize: 14,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppleColors.systemGroupedBg,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 16,
+                              color: AppleColors.secondaryLabel,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              '轨迹记录功能将在下一阶段接入',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppleColors.secondaryLabel,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }

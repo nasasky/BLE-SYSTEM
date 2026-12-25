@@ -26,7 +26,9 @@ class LocationRepository extends ChangeNotifier {
   String status = '正在获取位置';
   String? errorMessage;
   bool bluetoothReady = false;
+  bool bluetoothPermissionGranted = false;
   bool scanning = false;
+  bool notificationGranted = false;
 
   int get detectedBeacons => _readings.length;
   int get configuredBeacons => _registry.length;
@@ -44,6 +46,7 @@ class LocationRepository extends ChangeNotifier {
     }
     await _startGps();
     await _startBle();
+    await _initNotificationPermission();
     notifyListeners();
   }
 
@@ -112,21 +115,16 @@ class LocationRepository extends ChangeNotifier {
       }
       notifyListeners();
     });
+    final granted = await _ensureBluetoothPermissions();
+    if (!granted) {
+      status = '请允许蓝牙权限以扫描室内信标';
+      return;
+    }
     if (_registry.isEmpty) {
       if (status != '请开启手机定位服务') {
         status = 'GPS 已启用 · 尚未配置室内信标';
       }
       return;
-    }
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      final permissions = await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-      ].request();
-      if (permissions.values.any((value) => !value.isGranted)) {
-        status = '请允许蓝牙权限以扫描室内信标';
-        return;
-      }
     }
     _bleSubscription = _ble
         .scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency)
@@ -209,6 +207,75 @@ class LocationRepository extends ChangeNotifier {
   Future<void> resume() async {
     await _startGps();
     await _startBle();
+    await _syncBluetoothPermission();
+    await _syncNotificationPermission();
+    notifyListeners();
+  }
+
+  List<Permission> get _bluetoothPermissions =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? const [Permission.bluetoothScan, Permission.bluetoothConnect]
+      : const [Permission.bluetooth];
+
+  Future<bool> _ensureBluetoothPermissions() async {
+    try {
+      final statuses = await _bluetoothPermissions.request();
+      bluetoothPermissionGranted = statuses.values.every(
+        (value) => value.isGranted,
+      );
+      return bluetoothPermissionGranted;
+    } catch (_) {
+      bluetoothPermissionGranted = false;
+      return false;
+    }
+  }
+
+  Future<void> _syncBluetoothPermission() async {
+    try {
+      final statuses = await Future.wait(
+        _bluetoothPermissions.map((permission) => permission.status),
+      );
+      bluetoothPermissionGranted = statuses.every((value) => value.isGranted);
+    } catch (_) {
+      bluetoothPermissionGranted = false;
+    }
+  }
+
+  Future<bool> requestBluetoothPermission() async {
+    final granted = await _ensureBluetoothPermissions();
+    if (granted) {
+      await _startBle();
+    }
+    notifyListeners();
+    return granted;
+  }
+
+  Future<void> _initNotificationPermission() async {
+    try {
+      var status = await Permission.notification.status;
+      if (status.isDenied) {
+        status = await Permission.notification.request();
+      }
+      notificationGranted = status.isGranted || status.isProvisional;
+    } catch (_) {
+      notificationGranted = false;
+    }
+  }
+
+  Future<void> _syncNotificationPermission() async {
+    try {
+      final status = await Permission.notification.status;
+      notificationGranted = status.isGranted || status.isProvisional;
+    } catch (_) {
+      notificationGranted = false;
+    }
+  }
+
+  Future<PermissionStatus> requestNotificationPermission() async {
+    final status = await Permission.notification.request();
+    notificationGranted = status.isGranted || status.isProvisional;
+    notifyListeners();
+    return status;
   }
 
   @override
