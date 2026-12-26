@@ -83,7 +83,10 @@ class DeviceDetailPage extends StatelessWidget {
           final displayName = item.isRegistered
               ? (item.registeredName ?? item.name)
               : (item.name.isNotEmpty ? item.name : '未命名蓝牙设备');
-          final distance = math.pow(10, (txPower - item.rssi) / 20).toDouble();
+          final distance = math
+              .pow(10, (txPower - item.rssi) / 25)
+              .toDouble()
+              .clamp(0.1, 99.9);
           final signalInfo = _signalQuality(item.rssi);
           final t = item.seenAt;
           final timeStr =

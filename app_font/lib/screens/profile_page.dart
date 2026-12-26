@@ -5,17 +5,51 @@ import 'package:permission_handler/permission_handler.dart';
 import '../models/position_fix.dart';
 import '../services/api_client.dart';
 import '../services/location_repository.dart';
+import '../services/push_service.dart';
 import '../widgets/apple_ui.dart';
 import 'login_page.dart';
 import 'messages_page.dart';
 
-class ProfilePage extends StatelessWidget {
+class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key, required this.location});
 
   final LocationRepository location;
 
   @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  int _unreadCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUnreadCount();
+    PushService.instance.onForegroundMessage = (_) => _loadUnreadCount();
+  }
+
+  Future<void> _loadUnreadCount() async {
+    await ApiClient.instance.ensureLoaded();
+    if (!ApiClient.instance.isLoggedIn) return;
+    try {
+      final res = await ApiClient.instance.fetchMessages();
+      if (mounted) setState(() => _unreadCount = res.unreadCount);
+    } catch (_) {
+      // Keep previous badge count when offline.
+    }
+  }
+
+  Future<void> _openMessages() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const MessagesPage()),
+    );
+    await _loadUnreadCount();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final location = widget.location;
     return SafeArea(
       child: AnimatedBuilder(
         animation: location,
@@ -33,23 +67,39 @@ class ProfilePage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '我的',
-                        style: TextStyle(
-                          color: AppleColors.label,
-                          fontSize: 32,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.8,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        '账户与设备设置',
-                        style: TextStyle(
-                          color: AppleColors.secondaryLabel,
-                          fontSize: 14,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '我的',
+                                  style: TextStyle(
+                                    color: AppleColors.label,
+                                    fontSize: 32,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.8,
+                                  ),
+                                ),
+                                SizedBox(height: 4),
+                                Text(
+                                  '账户与设备设置',
+                                  style: TextStyle(
+                                    color: AppleColors.secondaryLabel,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _MessageBadgeButton(
+                            unreadCount: _unreadCount,
+                            onTap: _openMessages,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 22),
                       _ProfileCard(
@@ -185,12 +235,10 @@ class ProfilePage extends StatelessWidget {
                                 icon: Icons.mark_email_unread_rounded,
                                 iconColor: AppleColors.brand,
                                 title: '消息中心',
-                                subtitle: '查看管理平台推送的通知与告警',
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => const MessagesPage(),
-                                  ),
-                                ),
+                                subtitle: _unreadCount > 0
+                                    ? '你有 $_unreadCount 条未读消息'
+                                    : '查看管理平台推送的通知与告警',
+                                onTap: _openMessages,
                               ),
                               const _GroupDivider(),
                               _SettingTile(
@@ -528,4 +576,61 @@ class _GroupDivider extends StatelessWidget {
     endIndent: 0,
     color: AppleColors.separator,
   );
+}
+
+class _MessageBadgeButton extends StatelessWidget {
+  const _MessageBadgeButton({required this.unreadCount, required this.onTap});
+
+  final int unreadCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeText = unreadCount > 99 ? '99+' : '$unreadCount';
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: appleCardDecoration(radius: 14),
+            child: Icon(
+              unreadCount > 0
+                  ? Icons.notifications_active_rounded
+                  : Icons.notifications_none_rounded,
+              color: unreadCount > 0 ? AppleColors.brand : AppleColors.label,
+              size: 22,
+            ),
+          ),
+          if (unreadCount > 0)
+            Positioned(
+              right: -4,
+              top: -4,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFF3B30),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Center(
+                  child: Text(
+                    badgeText,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

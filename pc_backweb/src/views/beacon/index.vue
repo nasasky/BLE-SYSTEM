@@ -29,6 +29,29 @@ const venueMap = computed(() => {
   return m
 })
 
+function isOnline(row: Beacon): boolean {
+  if (!row.last_seen_at) return false
+  return Date.now() - new Date(row.last_seen_at).getTime() <= 10 * 60 * 1000
+}
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLng = toRad(lng2 - lng1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
+function driftMeters(row: Beacon): number | null {
+  if (!row.last_seen_lat || !row.last_seen_lng || !row.latitude || !row.longitude) return null
+  if ((row.last_seen_acc || 0) > 50) return null
+  const d = haversineMeters(row.latitude, row.longitude, row.last_seen_lat, row.last_seen_lng)
+  return d > 100 ? Math.round(d) : null
+}
+
 const filteredList = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
   if (!kw) return list.value
@@ -125,12 +148,46 @@ onMounted(loadData)
         <el-table-column prop="device_id" label="设备平台 ID" min-width="160">
           <template #default="{ row }"><span class="mono-code">{{ row.device_id }}</span></template>
         </el-table-column>
-        <el-table-column label="安装坐标" width="210">
+        <el-table-column label="在线/状态" width="130">
+          <template #default="{ row }">
+            <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start">
+              <el-tag :type="isOnline(row) ? 'success' : 'info'" size="small">
+                {{ isOnline(row) ? '在线' : '离线' }}
+              </el-tag>
+              <el-tag v-if="driftMeters(row) !== null" type="danger" size="small" effect="light">
+                疑似移位 {{ driftMeters(row) }}m
+              </el-tag>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="登记基准坐标" width="200">
           <template #default="{ row }">
             <span class="mono-code tabular-nums">{{ row.latitude.toFixed(6) }}, {{ row.longitude.toFixed(6) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="参考 RSSI" width="110">
+        <el-table-column label="最近观测 (RSSI / 遥测 / IP)" min-width="230">
+          <template #default="{ row }">
+            <div v-if="row.last_seen_at" style="font-size: 12px; line-height: 1.5">
+              <div>
+                <span class="mono-code tabular-nums">{{ row.last_rssi }} dBm</span>
+                <span v-if="row.battery_mv" style="margin-left: 6px; color: #059669">
+                  {{ (row.battery_mv / 1000).toFixed(2) }}V
+                </span>
+                <span v-if="row.temperature_c != null" style="margin-left: 6px; color: #d97706">
+                  {{ row.temperature_c.toFixed(1) }}°C
+                </span>
+              </div>
+              <div style="color: #6b7280">
+                <span v-if="row.last_seen_ip">IP: {{ row.last_seen_ip }}</span>
+                <span v-if="row.last_seen_lat && row.last_seen_lng" style="margin-left: 6px">
+                  · 手机 {{ row.last_seen_lat.toFixed(4) }},{{ row.last_seen_lng.toFixed(4) }}
+                </span>
+              </div>
+            </div>
+            <span v-else style="color: #9ca3af; font-size: 12px">尚未观测上报</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="参考 RSSI" width="105">
           <template #default="{ row }">
             <el-tag type="info" size="small" class="tabular-nums">{{ row.tx_power }} dBm</el-tag>
           </template>

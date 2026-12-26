@@ -4,10 +4,8 @@ import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import {
   Refresh,
-  Monitor,
   OfficeBuilding,
   Connection,
-  Position,
   MapLocation,
   User,
   UserFilled,
@@ -56,39 +54,41 @@ function renderCharts() {
         data: ['BLE 信标', '在线终端'],
         top: 0,
         right: 8,
-        textStyle: { color: '#475569', fontSize: 12 },
+        textStyle: { color: '#93b0c2', fontSize: 12 },
       },
       grid: { left: 56, right: 24, top: 34, bottom: 32 },
       xAxis: {
         name: '经度',
+        nameTextStyle: { color: '#7b96a8' },
         type: 'value',
         scale: true,
-        axisLine: { lineStyle: { color: '#cbd5e1' } },
-        splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        axisLine: { lineStyle: { color: '#1c3549' } },
+        splitLine: { lineStyle: { color: '#142838', type: 'dashed' } },
+        axisLabel: { color: '#7b96a8', fontSize: 11 },
       },
       yAxis: {
         name: '纬度',
+        nameTextStyle: { color: '#7b96a8' },
         type: 'value',
         scale: true,
-        axisLine: { lineStyle: { color: '#cbd5e1' } },
-        splitLine: { lineStyle: { color: '#f1f5f9', type: 'dashed' } },
-        axisLabel: { color: '#64748b', fontSize: 11 },
+        axisLine: { lineStyle: { color: '#1c3549' } },
+        splitLine: { lineStyle: { color: '#142838', type: 'dashed' } },
+        axisLabel: { color: '#7b96a8', fontSize: 11 },
       },
       series: [
         {
           name: 'BLE 信标',
           type: 'scatter',
           symbolSize: 13,
-          itemStyle: { color: '#0f7f75', opacity: 0.9 },
+          itemStyle: { color: '#2dd4bf', opacity: 0.9 },
           data: beaconPoints,
         },
         {
           name: '在线终端',
           type: 'effectScatter',
           symbolSize: 15,
-          rippleEffect: { brushType: 'stroke', scale: 2.8 },
-          itemStyle: { color: '#2563eb' },
+          rippleEffect: { brushType: 'stroke', scale: 2.6 },
+          itemStyle: { color: '#38bdf8' },
           data: onlinePoints,
         },
       ],
@@ -102,7 +102,7 @@ function renderCharts() {
       tooltip: { trigger: 'item' },
       legend: {
         bottom: 4,
-        textStyle: { color: '#475569', fontSize: 12 },
+        textStyle: { color: '#93b0c2', fontSize: 12 },
       },
       series: [
         {
@@ -112,15 +112,15 @@ function renderCharts() {
           center: ['50%', '44%'],
           avoidLabelOverlap: false,
           label: { show: false },
-          itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
+          itemStyle: { borderRadius: 6, borderColor: '#0c1926', borderWidth: 2 },
           data: hasOnline
             ? [
-                { value: gpsCount.value, name: 'GPS 定位', itemStyle: { color: '#2563eb' } },
-                { value: bleCount.value, name: 'BLE 室内', itemStyle: { color: '#0f7f75' } },
+                { value: gpsCount.value, name: 'GPS 定位', itemStyle: { color: '#38bdf8' } },
+                { value: bleCount.value, name: 'BLE 室内', itemStyle: { color: '#2dd4bf' } },
               ]
             : [
-                { value: beacons.value.length || 1, name: '待上线终端', itemStyle: { color: '#cbd5e1' } },
-                { value: venues.value.length || 1, name: '已接入场地', itemStyle: { color: '#0f7f75' } },
+                { value: beacons.value.length || 1, name: '待上线终端', itemStyle: { color: '#1c3549' } },
+                { value: venues.value.length || 1, name: '已接入场地', itemStyle: { color: '#2dd4bf' } },
               ],
         },
       ],
@@ -167,48 +167,28 @@ onBeforeUnmount(() => {
   <div class="page-shell">
     <div class="page-banner">
       <div>
-        <h2 class="page-banner-title">空间定位工作台</h2>
-        <p class="page-banner-sub">实时掌握租户在线终端位置、信标空间分布与核心服务状态</p>
+        <h2 class="page-banner-title">实时监控</h2>
       </div>
       <el-button type="primary" :icon="Refresh" :loading="loading" @click="loadData">刷新数据</el-button>
     </div>
 
-    <!-- KPI Row -->
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">在线终端</span>
-          <div class="kpi-icon teal"><el-icon :size="18"><Monitor /></el-icon></div>
-        </div>
+    <!-- Flat KPI Strip -->
+    <div class="kpi-strip">
+      <div class="kpi-cell">
+        <div class="kpi-label">在线终端</div>
         <div class="kpi-value tabular-nums">{{ onlineList.length }}</div>
-        <div class="kpi-foot">Redis 5 分钟活跃窗口</div>
       </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">接入场地</span>
-          <div class="kpi-icon blue"><el-icon :size="18"><OfficeBuilding /></el-icon></div>
-        </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">接入场地</div>
         <div class="kpi-value tabular-nums">{{ venues.length }}</div>
-        <div class="kpi-foot">当前租户已登记园区/楼宇</div>
       </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">BLE 信标</span>
-          <div class="kpi-icon indigo"><el-icon :size="18"><Connection /></el-icon></div>
-        </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">BLE 信标</div>
         <div class="kpi-value tabular-nums">{{ beacons.length }}</div>
-        <div class="kpi-foot">已缓存供 Flutter 端下发</div>
       </div>
-
-      <div class="kpi-card">
-        <div class="kpi-top">
-          <span class="kpi-label">GPS / BLE 占比</span>
-          <div class="kpi-icon amber"><el-icon :size="18"><Position /></el-icon></div>
-        </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">GPS / BLE 在线</div>
         <div class="kpi-value tabular-nums">{{ gpsCount }} / {{ bleCount }}</div>
-        <div class="kpi-foot">实时定位来源分布</div>
       </div>
     </div>
 
@@ -244,10 +224,7 @@ onBeforeUnmount(() => {
     <div class="bottom-grid">
       <div class="surface-card">
         <div class="surface-card-header">
-          <div class="live-title">
-            <span class="pulse-dot" />
-            <span class="surface-card-title">在线终端实时列表</span>
-          </div>
+          <span class="surface-card-title">在线终端列表</span>
           <el-tag size="small" type="info" effect="plain">共 {{ onlineList.length }} 台</el-tag>
         </div>
 
@@ -303,58 +280,30 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.kpi-grid {
+.kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 
-.kpi-card {
-  background: #ffffff;
-  border: 1px solid var(--app-border);
+.kpi-cell {
+  background: #0c1926;
+  border: 1px solid #183044;
   border-radius: 8px;
-  padding: 16px 20px;
-  box-shadow: var(--app-shadow);
-}
-
-.kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
+  padding: 18px 22px;
 }
 
 .kpi-label {
   font-size: 13px;
-  color: var(--app-text-secondary);
-  font-weight: 500;
-}
-
-.kpi-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.kpi-icon.teal { background: #e8f5f3; color: #0f7f75; }
-.kpi-icon.blue { background: #eff6ff; color: #2563eb; }
-.kpi-icon.indigo { background: #f5f3ff; color: #7c3aed; }
-.kpi-icon.amber { background: #fffbeb; color: #d97706; }
-
-.kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: #111827;
-  line-height: 1.1;
+  color: #7b96a8;
   margin-bottom: 6px;
 }
 
-.kpi-foot {
-  font-size: 12px;
-  color: #9ca3af;
+.kpi-value {
+  font-size: 28px;
+  font-weight: 600;
+  color: #2dd4bf;
+  line-height: 1.2;
 }
 
 .viz-grid {
@@ -420,14 +369,15 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 10px 12px;
   border-radius: 6px;
-  border: 1px solid #f1f5f9;
+  border: 1px solid #162e42;
+  background: #0a1724;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .quick-item:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: #102436;
+  border-color: #2dd4bf;
 }
 
 .quick-icon {
@@ -448,12 +398,12 @@ onBeforeUnmount(() => {
 .quick-title {
   font-size: 13.5px;
   font-weight: 600;
-  color: #111827;
+  color: #e6f1f5;
 }
 
 .quick-desc {
   font-size: 12px;
-  color: #6b7280;
+  color: #7b96a8;
 }
 
 .quick-arrow {

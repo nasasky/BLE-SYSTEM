@@ -290,6 +290,21 @@ class ApiClient {
     }
   }
 
+  Future<void> reportBeaconObservations(
+    List<Map<String, dynamic>> items,
+  ) async {
+    await ensureLoaded();
+    if (!isLoggedIn || items.isEmpty) return;
+    final uri = Uri.parse('$baseUrl/beacons/observe');
+    await http
+        .post(
+          uri,
+          headers: _authHeaders(),
+          body: jsonEncode({'items': items}),
+        )
+        .timeout(const Duration(seconds: 10));
+  }
+
   Future<List<Beacon>> fetchBeacons() async {
     await ensureLoaded();
     if (!isLoggedIn) return const [];

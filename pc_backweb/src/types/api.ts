@@ -76,6 +76,15 @@ export interface Beacon {
   longitude: number
   tx_power: number
   status: number
+  last_seen_at?: string | null
+  last_seen_by?: number
+  last_rssi?: number
+  last_seen_lat?: number
+  last_seen_lng?: number
+  last_seen_acc?: number
+  last_seen_ip?: string
+  battery_mv?: number
+  temperature_c?: number | null
 }
 
 export interface PositionTrack {

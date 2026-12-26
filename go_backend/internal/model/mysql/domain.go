@@ -35,10 +35,20 @@ type Beacon struct {
 	AdvertisedName string    `gorm:"size:100" json:"advertised_name"`
 	Latitude       float64   `gorm:"not null" json:"latitude"`
 	Longitude      float64   `gorm:"not null" json:"longitude"`
-	TxPower        int       `gorm:"default:-59;not null" json:"tx_power"`
-	Status         int8      `gorm:"default:1;not null" json:"status"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	TxPower        int        `gorm:"default:-59;not null" json:"tx_power"`
+	Status         int8       `gorm:"default:1;not null" json:"status"`
+	// Latest observation snapshot (never overwrites registered latitude/longitude).
+	LastSeenAt     *time.Time `json:"last_seen_at"`
+	LastSeenBy     uint64     `gorm:"default:0" json:"last_seen_by"`
+	LastRSSI       int        `gorm:"default:0" json:"last_rssi"`
+	LastSeenLat    float64    `gorm:"default:0" json:"last_seen_lat"`
+	LastSeenLng    float64    `gorm:"default:0" json:"last_seen_lng"`
+	LastSeenAcc    float64    `gorm:"default:0" json:"last_seen_acc"`
+	LastSeenIP     string     `gorm:"size:64" json:"last_seen_ip"`
+	BatteryMv      int        `gorm:"default:0" json:"battery_mv"`
+	TemperatureC   *float64   `json:"temperature_c"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // AppDevice stores mobile device metadata linked to a tenant user account.

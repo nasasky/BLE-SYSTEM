@@ -24,6 +24,7 @@ class LocationRepository extends ChangeNotifier {
   final List<PositionFix> _uploadQueue = [];
   Timer? _uploadTimer;
   Timer? _nearbyNotifyTimer;
+  Timer? _observeTimer;
   bool _nearbyDirty = false;
   StreamSubscription<Position>? _gpsSubscription;
   StreamSubscription<DiscoveredDevice>? _bleSubscription;
@@ -76,7 +77,8 @@ class LocationRepository extends ChangeNotifier {
 
   int _estimatedDistanceBucket(DiscoveredBeaconItem item) {
     final tx = item.measuredTxPower ?? -59;
-    final dist = math.pow(10, (tx - item.rssi) / 20).toDouble();
+    // Indoor path-loss exponent n = 2.5 (divisor = 25) is more realistic than free-space 20.
+    final dist = math.pow(10, (tx - item.rssi) / 25).toDouble();
     // Quantize to 1-meter buckets to avoid constant row swapping from jitter.
     return dist.round();
   }
@@ -97,6 +99,11 @@ class LocationRepository extends ChangeNotifier {
         notifyListeners();
       }
     });
+    _observeTimer?.cancel();
+    _observeTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _flushBeaconObservations(),
+    );
     await _startGps();
     await _startBle();
     await _initNotificationPermission();
@@ -206,6 +213,39 @@ class LocationRepository extends ChangeNotifier {
       if (_uploadQueue.length < 100) {
         _uploadQueue.insertAll(0, batch);
       }
+    }
+  }
+
+  Future<void> _flushBeaconObservations() async {
+    if (!ApiClient.instance.isLoggedIn) return;
+    final now = DateTime.now();
+    final observed = _nearby.values
+        .where(
+          (item) =>
+              item.isRegistered &&
+              now.difference(item.seenAt).inSeconds <= 25,
+        )
+        .map((item) {
+          final currentFix = fix;
+          final registered = findRegisteredBeacon(item);
+          return <String, dynamic>{
+            'device_id': registered?.id ?? item.id,
+            'rssi': item.rssi,
+            if (currentFix != null) ...{
+              'latitude': currentFix.point.latitude,
+              'longitude': currentFix.point.longitude,
+              'accuracy': currentFix.accuracyMeters,
+            },
+            if (item.batteryMv != null) 'battery_mv': item.batteryMv,
+            if (item.temperatureC != null) 'temperature_c': item.temperatureC,
+          };
+        })
+        .toList();
+    if (observed.isEmpty) return;
+    try {
+      await ApiClient.instance.reportBeaconObservations(observed);
+    } catch (_) {
+      // Best-effort heartbeat; will retry on next cycle.
     }
   }
 
@@ -401,7 +441,7 @@ class LocationRepository extends ChangeNotifier {
     var lng = 0.0;
     for (final reading in active) {
       final distance = math
-          .pow(10, (reading.beacon.txPower - reading.rssi) / 20)
+          .pow(10, (reading.beacon.txPower - reading.rssi) / 25)
           .toDouble();
       final weight = 1 / math.max(distance * distance, 1);
       totalWeight += weight;
@@ -518,6 +558,7 @@ class LocationRepository extends ChangeNotifier {
   void dispose() {
     _uploadTimer?.cancel();
     _nearbyNotifyTimer?.cancel();
+    _observeTimer?.cancel();
     _gpsSubscription?.cancel();
     _bleSubscription?.cancel();
     _bleStatusSubscription?.cancel();
@@ -607,9 +648,11 @@ _EddystoneData? _parseEddystone(Map<Uuid, Uint8List> serviceData) {
   if (frame == null || frame.isEmpty) return null;
 
   final frameType = frame[0];
-  // Eddystone-UID (0x00): [type, txPower(int8), namespace(10), instance(6)]
+  // Eddystone-UID (0x00): [type, txPower@0m(int8), namespace(10), instance(6)]
   if (frameType == 0x00 && frame.length >= 18) {
-    final tx = frame[1].toSigned(8);
+    final txAt0m = frame[1].toSigned(8);
+    // Spec defines rangingData at 0m; convert to approximate 1m TxPower (-41 dBm).
+    final txAt1m = txAt0m - 41;
     final ns = frame
         .sublist(2, 12)
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
@@ -620,7 +663,7 @@ _EddystoneData? _parseEddystone(Map<Uuid, Uint8List> serviceData) {
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
         .join()
         .toUpperCase();
-    return _EddystoneData(namespace: ns, instance: inst, rangingData: tx);
+    return _EddystoneData(namespace: ns, instance: inst, rangingData: txAt1m);
   }
 
   // Eddystone-TLM (0x20, version 0x00):

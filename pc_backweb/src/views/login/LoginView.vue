@@ -2,7 +2,8 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Compass, Lock, OfficeBuilding, User, Connection, MapLocation, Key } from '@element-plus/icons-vue'
+import { Compass, Lock, OfficeBuilding, User } from '@element-plus/icons-vue'
+import loginHero from '@/assets/login-hero.jpg'
 import { authApi } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
 
@@ -45,49 +46,28 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="login-page">
+  <div class="tech-login">
+    <!-- Left Advertising Hero Image Pane -->
     <div class="hero-pane">
-      <div class="hero-grid" />
-      <div class="hero-content">
+      <img :src="loginHero" alt="寻迹空间定位" class="hero-img" />
+      <div class="hero-overlay" />
+      <div class="hero-caption">
         <div class="hero-brand">
-          <div class="brand-logo"><el-icon :size="20"><Compass /></el-icon></div>
-          <span>寻迹 Spatial SaaS</span>
+          <div class="brand-icon"><el-icon :size="20"><Compass /></el-icon></div>
+          <span>寻迹管理平台</span>
         </div>
-        <h1>室内外一体化<br />空间定位运营平台</h1>
-        <p class="hero-desc">
-          面向园区、楼宇与企业的多租户定位管理控制台，融合 GPS 室外定位与 BLE 信标室内估算。
-        </p>
-
-        <div class="feature-list">
-          <div class="feature-item">
-            <el-icon class="f-icon"><Connection /></el-icon>
-            <div>
-              <div class="f-title">BLE 信标配置与云端下发</div>
-              <div class="f-sub">Redis 缓存实时同步至 Flutter 移动端</div>
-            </div>
-          </div>
-          <div class="feature-item">
-            <el-icon class="f-icon"><MapLocation /></el-icon>
-            <div>
-              <div class="f-title">MongoDB 轨迹与实时监控</div>
-              <div class="f-sub">支持多终端高频上报与历史轨迹查询</div>
-            </div>
-          </div>
-          <div class="feature-item">
-            <el-icon class="f-icon"><Key /></el-icon>
-            <div>
-              <div class="f-title">动态菜单与 SaaS RBAC</div>
-              <div class="f-sub">平台超管与企业租户逻辑隔离、权限树下发</div>
-            </div>
-          </div>
-        </div>
+        <h1>室内外融合定位 · 实时感知</h1>
+        <p>GPS + BLE 蓝牙信标协同定位、轨迹追踪与 FCM 推送指挥中枢</p>
       </div>
     </div>
 
+    <!-- Right Dark-Tech Form Pane -->
     <div class="form-pane">
       <div class="form-card">
-        <h2>登录管理控制台</h2>
-        <p class="form-sub">请输入租户编码与管理员账号</p>
+        <div class="form-head">
+          <h2>账号登录</h2>
+          <p>请输入凭据进入管理控制台</p>
+        </div>
 
         <el-form :model="form" label-position="top" size="large" @submit.prevent="onSubmit">
           <el-form-item label="租户编码">
@@ -101,14 +81,14 @@ async function onSubmit() {
           </el-form-item>
 
           <el-button type="primary" native-type="submit" :loading="loading" class="submit-btn">
-            立即登录
+            进入控制台
           </el-button>
         </el-form>
 
-        <div class="preset-bar">
+        <div class="preset-row">
           <span>快捷填入：</span>
-          <el-button size="small" @click="fillPreset('tenant')">企业租户 (demo)</el-button>
-          <el-button size="small" @click="fillPreset('platform')">平台超管 (admin)</el-button>
+          <el-button size="small" plain @click="fillPreset('tenant')">企业租户 (demo)</el-button>
+          <el-button size="small" plain @click="fillPreset('platform')">平台管理员 (admin)</el-button>
         </div>
       </div>
     </div>
@@ -116,97 +96,87 @@ async function onSubmit() {
 </template>
 
 <style scoped>
-.login-page {
+.tech-login {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  background: #f0f2f5;
+  grid-template-columns: 1.35fr 1fr;
+  background: #050f18;
 }
 
 .hero-pane {
   position: relative;
-  background: linear-gradient(155deg, #0b1222 0%, #0f172a 55%, #0a3c3a 100%);
-  color: #f8fafc;
-  padding: 60px 64px;
-  display: flex;
-  align-items: center;
   overflow: hidden;
+  background: #04131a;
 }
 
-.hero-grid {
+.hero-img {
   position: absolute;
   inset: 0;
-  background-image: linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 32px 32px;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
-.hero-content {
-  position: relative;
-  max-width: 480px;
+.hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(4, 19, 26, 0.25) 0%,
+    rgba(4, 19, 26, 0.35) 55%,
+    rgba(5, 15, 24, 0.92) 100%
+  ),
+  linear-gradient(
+    180deg,
+    rgba(4, 19, 26, 0.35) 0%,
+    rgba(4, 19, 26, 0.05) 50%,
+    rgba(4, 19, 26, 0.85) 100%
+  );
+}
+
+.hero-caption {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  bottom: 48px;
+  z-index: 2;
 }
 
 .hero-brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 16px;
+  margin-bottom: 16px;
+  font-size: 17px;
   font-weight: 600;
-  margin-bottom: 28px;
+  color: #e6f7f5;
 }
 
-.brand-logo {
+.brand-icon {
   width: 34px;
   height: 34px;
   border-radius: 8px;
-  background: #0f7f75;
+  background: rgba(20, 184, 166, 0.22);
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  color: #2dd4bf;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.hero-content h1 {
-  margin: 0 0 16px;
-  font-size: 34px;
-  line-height: 1.25;
+.hero-caption h1 {
+  margin: 0 0 10px;
+  font-size: 32px;
   font-weight: 700;
+  color: #f0fdfa;
+  letter-spacing: 0.5px;
 }
 
-.hero-desc {
-  margin: 0 0 36px;
-  color: #94a3b8;
+.hero-caption p {
+  margin: 0;
   font-size: 14.5px;
-  line-height: 1.7;
-}
-
-.feature-list {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.feature-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.f-icon {
-  font-size: 20px;
-  color: #2dd4bf;
-  margin-top: 2px;
-}
-
-.f-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #f1f5f9;
-}
-
-.f-sub {
-  font-size: 12.5px;
-  color: #94a3b8;
-  margin-top: 2px;
+  color: #a5c4ce;
 }
 
 .form-pane {
@@ -214,51 +184,65 @@ async function onSubmit() {
   align-items: center;
   justify-content: center;
   padding: 40px;
+  background: radial-gradient(circle at 80% 15%, rgba(20, 184, 166, 0.12) 0%, transparent 50%), #06131f;
+  border-left: 1px solid #132d3f;
 }
 
 .form-card {
   width: 100%;
-  max-width: 390px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  padding: 34px 30px;
-  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  max-width: 380px;
+  background: rgba(12, 25, 38, 0.85);
+  backdrop-filter: blur(14px);
+  border: 1px solid #1c3c52;
+  border-radius: 12px;
+  padding: 32px 28px;
 }
 
-.form-card h2 {
+.form-head {
+  margin-bottom: 24px;
+}
+
+.form-head h2 {
   margin: 0 0 6px;
-  font-size: 21px;
-  color: #111827;
+  font-size: 22px;
+  font-weight: 600;
+  color: #f0fdfa;
 }
 
-.form-sub {
-  margin: 0 0 24px;
+.form-head p {
+  margin: 0;
   font-size: 13px;
-  color: #6b7280;
+  color: #7b96a8;
 }
 
 .submit-btn {
   width: 100%;
-  height: 42px;
-  margin-top: 6px;
+  height: 44px;
+  margin-top: 8px;
+  font-size: 15px;
   font-weight: 600;
+  background: linear-gradient(90deg, #0d9488 0%, #14b8a6 100%);
+  border: none;
 }
 
-.preset-bar {
+.preset-row {
   margin-top: 20px;
   padding-top: 14px;
-  border-top: 1px solid #f1f5f9;
+  border-top: 1px solid #183044;
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #6b7280;
+  color: #7b96a8;
   flex-wrap: wrap;
 }
 
 @media (max-width: 900px) {
-  .login-page { grid-template-columns: 1fr; }
-  .hero-pane { display: none; }
+  .tech-login {
+    grid-template-columns: 1fr;
+  }
+  .hero-pane {
+    display: none;
+  }
 }
 </style>

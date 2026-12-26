@@ -208,6 +208,60 @@ func (h *LocationHandler) UnbindBeacon(c *gin.Context) {
 	response.OK(c, gin.H{"deleted": res.RowsAffected})
 }
 
+type beaconObservation struct {
+	DeviceID     string   `json:"device_id" binding:"required"`
+	RSSI         int      `json:"rssi"`
+	Latitude     float64  `json:"latitude"`
+	Longitude    float64  `json:"longitude"`
+	Accuracy     float64  `json:"accuracy"`
+	BatteryMv    int      `json:"battery_mv"`
+	TemperatureC *float64 `json:"temperature_c"`
+}
+
+// ReportBeaconObservations updates latest observation snapshots without modifying
+// the registered calibration coordinates of beacons.
+func (h *LocationHandler) ReportBeaconObservations(c *gin.Context) {
+	var req struct {
+		Items []beaconObservation `json:"items" binding:"required,min=1"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	tenantID := middleware.GetTenantID(c)
+	userID := middleware.GetUserID(c)
+	clientIP := c.ClientIP()
+	now := time.Now()
+
+	updated := 0
+	for _, it := range req.Items {
+		updates := map[string]any{
+			"last_seen_at": now,
+			"last_seen_by": userID,
+			"last_rssi":    it.RSSI,
+			"last_seen_ip": clientIP,
+		}
+		if it.Latitude != 0 && it.Longitude != 0 {
+			updates["last_seen_lat"] = it.Latitude
+			updates["last_seen_lng"] = it.Longitude
+			updates["last_seen_acc"] = it.Accuracy
+		}
+		if it.BatteryMv > 0 {
+			updates["battery_mv"] = it.BatteryMv
+		}
+		if it.TemperatureC != nil {
+			updates["temperature_c"] = *it.TemperatureC
+		}
+		res := h.DB.Model(&mysql.Beacon{}).
+			Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, it.DeviceID).
+			Updates(updates)
+		if res.Error == nil && res.RowsAffected > 0 {
+			updated += int(res.RowsAffected)
+		}
+	}
+	response.OK(c, gin.H{"updated": updated})
+}
+
 // --- Device Sync & In-App Push Messages ---
 
 type syncDeviceReq struct {

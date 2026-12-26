@@ -21,6 +21,7 @@ func registerAppRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clie
 		appAuth.GET("/venues", appHandler.GetVenues)
 		appAuth.GET("/beacons", appHandler.GetBeacons)
 		appAuth.POST("/beacons", appHandler.BindBeacon)
+		appAuth.POST("/beacons/observe", appHandler.ReportBeaconObservations)
 		appAuth.DELETE("/beacons/:device_id", appHandler.UnbindBeacon)
 		appAuth.POST("/device/sync", appHandler.SyncDevice)
 		appAuth.GET("/messages", appHandler.ListMessages)

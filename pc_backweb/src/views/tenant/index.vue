@@ -47,8 +47,8 @@ onMounted(loadData)
   <div class="page-shell">
     <div class="page-banner">
       <div>
-        <h2 class="page-banner-title">SaaS 租户管理</h2>
-        <p class="page-banner-sub">平台级运营视角：开通新企业租户、分配账号/信标配额与启停控制</p>
+        <h2 class="page-banner-title">租户管理</h2>
+        <p class="page-banner-sub">开通企业租户、配置账号/信标配额与启停状态</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="dialogVisible = true">开通新租户</el-button>
     </div>
