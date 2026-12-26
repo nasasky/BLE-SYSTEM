@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../models/position_fix.dart';
+import '../services/api_client.dart';
 import '../services/location_repository.dart';
 import '../widgets/apple_ui.dart';
 import 'login_page.dart';
@@ -307,8 +308,10 @@ class ProfilePage extends StatelessWidget {
                 label: '退出登录',
                 icon: Icons.logout_rounded,
                 height: 50,
-                onPressed: () {
+                onPressed: () async {
                   Navigator.pop(sheetContext);
+                  await ApiClient.instance.logout();
+                  if (!context.mounted) return;
                   Navigator.of(context).pushAndRemoveUntil(
                     MaterialPageRoute<void>(
                       builder: (_) => const LoginPage(),
@@ -357,22 +360,28 @@ class _ProfileCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 14),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '本机访客',
-                      style: TextStyle(
+                      ApiClient.instance.isLoggedIn
+                          ? (ApiClient.instance.session!.nickname.isNotEmpty
+                                ? ApiClient.instance.session!.nickname
+                                : ApiClient.instance.session!.username)
+                          : '本机访客',
+                      style: const TextStyle(
                         color: AppleColors.label,
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(
-                      '无需登录 · 数据保存在设备上',
-                      style: TextStyle(
+                      ApiClient.instance.isLoggedIn
+                          ? '已连接 · ${ApiClient.instance.session!.tenantName.isNotEmpty ? ApiClient.instance.session!.tenantName : ApiClient.instance.session!.tenantCode}'
+                          : '未登录 · 仅使用本机定位',
+                      style: const TextStyle(
                         fontSize: 12.5,
                         color: AppleColors.secondaryLabel,
                       ),

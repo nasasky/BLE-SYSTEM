@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../models/beacon.dart';
 import '../models/position_fix.dart';
+import 'api_client.dart';
 
 class LocationRepository extends ChangeNotifier {
   LocationRepository() : _ble = FlutterReactiveBle();
@@ -18,6 +19,8 @@ class LocationRepository extends ChangeNotifier {
   final FlutterReactiveBle _ble;
   final Map<String, Beacon> _registry = {};
   final Map<String, _BeaconReading> _readings = {};
+  final List<PositionFix> _uploadQueue = [];
+  Timer? _uploadTimer;
   StreamSubscription<Position>? _gpsSubscription;
   StreamSubscription<DiscoveredDevice>? _bleSubscription;
   StreamSubscription<BleStatus>? _bleStatusSubscription;
@@ -34,6 +37,32 @@ class LocationRepository extends ChangeNotifier {
   int get configuredBeacons => _registry.length;
 
   Future<void> start() async {
+    await _loadBeacons();
+    _uploadTimer?.cancel();
+    _uploadTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _flushUploads(),
+    );
+    await _startGps();
+    await _startBle();
+    await _initNotificationPermission();
+    notifyListeners();
+  }
+
+  Future<void> _loadBeacons() async {
+    _registry.clear();
+    await ApiClient.instance.ensureLoaded();
+    if (ApiClient.instance.isLoggedIn) {
+      try {
+        final cloudBeacons = await ApiClient.instance.fetchBeacons();
+        for (final beacon in cloudBeacons) {
+          _registry[beacon.id.toLowerCase()] = beacon;
+        }
+        return;
+      } catch (_) {
+        // Fallback to local asset if server is unreachable.
+      }
+    }
     try {
       final raw = await rootBundle.loadString('assets/beacons.json');
       final rows = jsonDecode(raw) as List<dynamic>;
@@ -44,10 +73,28 @@ class LocationRepository extends ChangeNotifier {
     } catch (_) {
       errorMessage = '信标配置读取失败';
     }
-    await _startGps();
-    await _startBle();
-    await _initNotificationPermission();
-    notifyListeners();
+  }
+
+  void _enqueueFix(PositionFix next) {
+    if (!ApiClient.instance.isLoggedIn) return;
+    _uploadQueue.add(next);
+    if (_uploadQueue.length >= 10) {
+      _flushUploads();
+    }
+  }
+
+  Future<void> _flushUploads() async {
+    if (!ApiClient.instance.isLoggedIn || _uploadQueue.isEmpty) return;
+    final batch = List<PositionFix>.from(_uploadQueue);
+    _uploadQueue.clear();
+    try {
+      await ApiClient.instance.uploadLocations(batch);
+    } catch (_) {
+      // Keep points for retry on next tick, capped to avoid unbounded growth.
+      if (_uploadQueue.length < 100) {
+        _uploadQueue.insertAll(0, batch);
+      }
+    }
   }
 
   Future<void> _startGps() async {
@@ -87,6 +134,7 @@ class LocationRepository extends ChangeNotifier {
                   accuracyMeters: position.accuracy,
                   updatedAt: position.timestamp,
                 );
+                _enqueueFix(fix!);
                 status = 'GPS 定位正常';
                 errorMessage = null;
                 notifyListeners();
@@ -133,7 +181,8 @@ class LocationRepository extends ChangeNotifier {
             final beacon = _registry.values.cast<Beacon?>().firstWhere(
               (item) =>
                   item != null &&
-                  (item.advertisedName != null
+                  ((item.advertisedName != null &&
+                          item.advertisedName!.isNotEmpty)
                       ? item.advertisedName!.toLowerCase() ==
                             device.name.toLowerCase()
                       : item.id.toLowerCase() == device.id.toLowerCase()),
@@ -189,6 +238,7 @@ class LocationRepository extends ChangeNotifier {
       confidence: confidence,
       beaconCount: active.length,
     );
+    _enqueueFix(fix!);
     status = '室内信标估算';
   }
 
@@ -280,6 +330,7 @@ class LocationRepository extends ChangeNotifier {
 
   @override
   void dispose() {
+    _uploadTimer?.cancel();
     _gpsSubscription?.cancel();
     _bleSubscription?.cancel();
     _bleStatusSubscription?.cancel();

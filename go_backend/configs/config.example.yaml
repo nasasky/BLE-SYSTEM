@@ -1,0 +1,26 @@
+server:
+  port: 8080
+  mode: debug
+
+mysql:
+  host: 127.0.0.1
+  port: 3306
+  database: map_gosys
+  username: map_gosys
+  password: CHANGE_ME
+  charset: utf8mb4
+  max_idle_conns: 10
+  max_open_conns: 50
+
+mongodb:
+  uri: mongodb://127.0.0.1:27017
+  database: map_gosys
+
+redis:
+  addr: 127.0.0.1:6379
+  password: ""
+  db: 0
+
+jwt:
+  secret: CHANGE_ME
+  expire_hours: 72

@@ -1,0 +1,92 @@
+export interface Tenant {
+  id: number
+  name: string
+  code: string
+  status: number
+  max_users: number
+  max_beacons: number
+  expire_at?: string | null
+  created_at?: string
+}
+
+export interface SysRole {
+  id: number
+  tenant_id: number
+  name: string
+  code: string
+  data_scope: number
+  status: number
+  remark: string
+}
+
+export interface SysUser {
+  id: number
+  tenant_id: number
+  username: string
+  nickname: string
+  phone: string
+  email: string
+  status: number
+  is_platform: boolean
+  is_owner: boolean
+  roles?: SysRole[]
+}
+
+export interface SysMenu {
+  id: number
+  parent_id: number
+  type: number // 1: dir, 2: menu, 3: button
+  title: string
+  path: string
+  component: string
+  icon: string
+  perm_code: string
+  sort: number
+  visible: boolean
+  scope: 'all' | 'platform' | 'tenant'
+  children?: SysMenu[]
+}
+
+export interface ProfileResponse {
+  user: SysUser
+  tenant: Tenant | null
+  menus: SysMenu[]
+  permissions: string[]
+}
+
+export interface Venue {
+  id: number
+  tenant_id: number
+  name: string
+  address: string
+  latitude: number
+  longitude: number
+  status: number
+}
+
+export interface Beacon {
+  id: number
+  tenant_id: number
+  venue_id: number
+  floor_id: number
+  device_id: string
+  name: string
+  advertised_name: string
+  latitude: number
+  longitude: number
+  tx_power: number
+  status: number
+}
+
+export interface PositionTrack {
+  id: string
+  tenant_id: number
+  user_id: number
+  source: string
+  latitude: number
+  longitude: number
+  accuracy_meters: number
+  confidence: number
+  beacon_count: number
+  recorded_at: string
+}

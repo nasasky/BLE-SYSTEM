@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../services/api_client.dart';
 import 'login_page.dart';
+import 'map_home_page.dart';
 
 class SplashPosterPage extends StatefulWidget {
   const SplashPosterPage({super.key});
@@ -26,13 +28,22 @@ class _SplashPosterPageState extends State<SplashPosterPage>
     _timer = Timer(const Duration(seconds: 5), _openLogin);
   }
 
-  void _openLogin() {
+  Future<void> _openLogin() async {
     if (!mounted || _opening) return;
     _opening = true;
+    try {
+      await ApiClient.instance.ensureLoaded();
+    } catch (_) {
+      // Fall back to login page if local storage is unavailable.
+    }
+    if (!mounted) return;
+    final Widget nextPage = ApiClient.instance.isLoggedIn
+        ? const MapHomePage()
+        : const LoginPage();
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 360),
-        pageBuilder: (_, animation, _) => const LoginPage(),
+        pageBuilder: (_, animation, _) => nextPage,
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
           child: child,
