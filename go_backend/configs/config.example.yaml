@@ -24,3 +24,7 @@ redis:
 jwt:
   secret: CHANGE_ME
   expire_hours: 72
+
+fcm:
+  project_id: "your-firebase-project-id"
+  credentials_file: "configs/firebase-service-account.json"

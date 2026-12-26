@@ -7,6 +7,7 @@ import '../services/api_client.dart';
 import '../services/location_repository.dart';
 import '../widgets/apple_ui.dart';
 import 'login_page.dart';
+import 'messages_page.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key, required this.location});
@@ -178,6 +179,18 @@ class ProfilePage extends StatelessWidget {
                                     ? '已开启 · 扫描附近室内信标'
                                     : '未开启 · 点击开启蓝牙权限',
                                 onTap: () => _handleBluetoothTap(location),
+                              ),
+                              const _GroupDivider(),
+                              _SettingTile(
+                                icon: Icons.mark_email_unread_rounded,
+                                iconColor: AppleColors.brand,
+                                title: '消息中心',
+                                subtitle: '查看管理平台推送的通知与告警',
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const MessagesPage(),
+                                  ),
+                                ),
                               ),
                               const _GroupDivider(),
                               _SettingTile(

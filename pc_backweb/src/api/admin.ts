@@ -1,5 +1,5 @@
 import request from './request'
-import type { Beacon, PositionTrack, ProfileResponse, SysMenu, SysRole, SysUser, Tenant, Venue } from '@/types/api'
+import type { AppDevice, AppMessage, Beacon, PositionTrack, ProfileResponse, SysMenu, SysRole, SysUser, Tenant, Venue } from '@/types/api'
 
 export const authApi = {
   login: (data: { tenant_code: string; username: string; password: string }) =>
@@ -54,4 +54,11 @@ export const monitorApi = {
   online: () => request.get<never, Record<string, string>[]>('/admin/monitor/online'),
   tracks: (params?: { user_id?: number; start?: string }) =>
     request.get<never, PositionTrack[]>('/admin/tracks', { params }),
+}
+
+export const deviceApi = {
+  list: () => request.get<never, AppDevice[]>('/admin/devices'),
+  messages: () => request.get<never, AppMessage[]>('/admin/messages'),
+  sendMessage: (data: { user_id: number; device_id?: number; title: string; content: string; msg_type: string }) =>
+    request.post<never, AppMessage>('/admin/messages/send', data),
 }

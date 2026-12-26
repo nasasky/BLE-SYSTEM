@@ -16,9 +16,13 @@ func AutoMigrateAndSeed(db *gorm.DB) error {
 		&Venue{},
 		&Floor{},
 		&Beacon{},
+		&AppDevice{},
+		&AppMessage{},
 	); err != nil {
 		return err
 	}
+
+	ensureDevicePushMenu(db)
 
 	var menuCount int64
 	if err := db.Model(&SysMenu{}).Count(&menuCount).Error; err != nil {
@@ -30,6 +34,35 @@ func AutoMigrateAndSeed(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// ensureDevicePushMenu idempotently adds the "终端与推送" menu for existing databases.
+func ensureDevicePushMenu(db *gorm.DB) {
+	var count int64
+	if err := db.Model(&SysMenu{}).Where("path = ?", "/location/device").Count(&count).Error; err != nil || count > 0 {
+		return
+	}
+	menu := SysMenu{
+		ParentID:  2, // 位置业务
+		Type:      2,
+		Title:     "终端与推送",
+		Path:      "/location/device",
+		Component: "device/index",
+		Icon:      "Bell",
+		PermCode:  "device:list",
+		Sort:      4,
+		Visible:   true,
+		Scope:     "all",
+	}
+	if err := db.Create(&menu).Error; err != nil {
+		return
+	}
+	var roles []SysRole
+	if err := db.Where("code = ?", "tenant_admin").Find(&roles).Error; err == nil {
+		for _, r := range roles {
+			_ = db.Create(&SysRoleMenu{RoleID: r.ID, MenuID: menu.ID}).Error
+		}
+	}
 }
 
 func seedDefaultData(db *gorm.DB) error {

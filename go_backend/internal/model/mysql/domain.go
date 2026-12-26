@@ -40,3 +40,33 @@ type Beacon struct {
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
+
+// AppDevice stores mobile device metadata linked to a tenant user account.
+type AppDevice struct {
+	ID         uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID   uint64    `gorm:"index:idx_tenant_dev,priority:1;not null" json:"tenant_id"`
+	UserID     uint64    `gorm:"index;not null" json:"user_id"`
+	DeviceKey  string    `gorm:"size:128;index:idx_tenant_dev,priority:2;not null" json:"device_key"`
+	Platform   string    `gorm:"size:32" json:"platform"`
+	Model      string    `gorm:"size:100" json:"model"`
+	OSVersion  string    `gorm:"size:100" json:"os_version"`
+	AppVersion string    `gorm:"size:64" json:"app_version"`
+	PushToken  string    `gorm:"size:255" json:"push_token"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// AppMessage stores push notifications delivered to a user, device, or whole tenant (user_id=0).
+type AppMessage struct {
+	ID        uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID  uint64    `gorm:"index;not null" json:"tenant_id"`
+	UserID    uint64    `gorm:"index;not null;default:0" json:"user_id"` // 0 = broadcast to tenant
+	DeviceID  uint64    `gorm:"default:0" json:"device_id"`
+	Title     string    `gorm:"size:120;not null" json:"title"`
+	Content   string    `gorm:"size:1000;not null" json:"content"`
+	MsgType   string    `gorm:"size:32;default:'notice';not null" json:"msg_type"` // notice | alert | system
+	SenderID  uint64    `gorm:"default:0" json:"sender_id"`
+	IsRead    bool      `gorm:"default:false;not null" json:"is_read"`
+	CreatedAt time.Time `json:"created_at"`
+}

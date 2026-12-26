@@ -18,7 +18,13 @@ func registerAppRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clie
 	appAuth := appGroup.Group("")
 	appAuth.Use(middleware.JWTAuth(cfg.JWT.Secret), middleware.RequireClientType("app"))
 	{
+		appAuth.GET("/venues", appHandler.GetVenues)
 		appAuth.GET("/beacons", appHandler.GetBeacons)
+		appAuth.POST("/beacons", appHandler.BindBeacon)
+		appAuth.DELETE("/beacons/:device_id", appHandler.UnbindBeacon)
+		appAuth.POST("/device/sync", appHandler.SyncDevice)
+		appAuth.GET("/messages", appHandler.ListMessages)
+		appAuth.POST("/messages/:id/read", appHandler.MarkMessageRead)
 		appAuth.POST("/locations/batch", appHandler.BatchUploadLocations)
 		appAuth.GET("/tracks", appHandler.MyTracks)
 	}

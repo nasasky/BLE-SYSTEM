@@ -12,9 +12,16 @@ type Config struct {
 	MongoDB MongoDBConfig `mapstructure:"mongodb"`
 	Redis   RedisConfig   `mapstructure:"redis"`
 	JWT     JWTConfig     `mapstructure:"jwt"`
+	FCM     FCMConfig     `mapstructure:"fcm"`
+}
+
+type FCMConfig struct {
+	ProjectID       string `mapstructure:"project_id"`
+	CredentialsFile string `mapstructure:"credentials_file"`
 }
 
 type ServerConfig struct {
+	Host string `mapstructure:"host"`
 	Port int    `mapstructure:"port"`
 	Mode string `mapstructure:"mode"`
 }

@@ -101,8 +101,8 @@ class _LoginPageState extends State<LoginPage> {
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            hintText: 'http://10.0.2.2:8080/api/v1/app',
-            helperText: '模拟器用 10.0.2.2，真机请填电脑局域网 IP',
+            hintText: 'http://192.168.31.231:8080/api/v1/app',
+            helperText: 'WLAN: 192.168.31.231 · 模拟器: 10.0.2.2',
           ),
         ),
         actions: [

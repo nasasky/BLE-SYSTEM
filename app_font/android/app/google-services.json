@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "193254734094",
+    "project_id": "mapapp-2dc55",
+    "storage_bucket": "mapapp-2dc55.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:193254734094:android:225c871eeac6217c247f5f",
+        "android_client_info": {
+          "package_name": "com.example.flutter_map_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1Rrpbi7129dgSEbGTlpT8hpZYg9jmVkA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

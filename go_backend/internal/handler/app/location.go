@@ -120,6 +120,184 @@ func (h *LocationHandler) GetBeacons(c *gin.Context) {
 	response.OK(c, out)
 }
 
+func (h *LocationHandler) GetVenues(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	var venues []mysql.Venue
+	if err := h.DB.Where("tenant_id = ? AND status = 1", tenantID).Order("id ASC").Find(&venues).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, venues)
+}
+
+type bindBeaconReq struct {
+	DeviceID       string  `json:"device_id" binding:"required"`
+	Name           string  `json:"name" binding:"required"`
+	AdvertisedName string  `json:"advertised_name"`
+	VenueID        uint64  `json:"venue_id"`
+	FloorID        uint64  `json:"floor_id"`
+	Latitude       float64 `json:"latitude"`
+	Longitude      float64 `json:"longitude"`
+	TxPower        int     `json:"tx_power"`
+}
+
+func (h *LocationHandler) BindBeacon(c *gin.Context) {
+	var req bindBeaconReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	tenantID := middleware.GetTenantID(c)
+	if req.TxPower == 0 {
+		req.TxPower = -59
+	}
+
+	var existing mysql.Beacon
+	err := h.DB.Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, req.DeviceID).First(&existing).Error
+	if err == nil {
+		existing.Name = req.Name
+		existing.AdvertisedName = req.AdvertisedName
+		existing.VenueID = req.VenueID
+		existing.FloorID = req.FloorID
+		existing.Latitude = req.Latitude
+		existing.Longitude = req.Longitude
+		existing.TxPower = req.TxPower
+		existing.Status = 1
+		if err := h.DB.Save(&existing).Error; err != nil {
+			response.InternalError(c, err.Error())
+			return
+		}
+		_ = h.RDB.Del(c.Request.Context(), admin.BeaconCacheKey(tenantID)).Err()
+		response.OK(c, existing)
+		return
+	}
+
+	b := mysql.Beacon{
+		TenantID:       tenantID,
+		VenueID:        req.VenueID,
+		FloorID:        req.FloorID,
+		DeviceID:       req.DeviceID,
+		Name:           req.Name,
+		AdvertisedName: req.AdvertisedName,
+		Latitude:       req.Latitude,
+		Longitude:      req.Longitude,
+		TxPower:        req.TxPower,
+		Status:         1,
+	}
+	if err := h.DB.Create(&b).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	_ = h.RDB.Del(c.Request.Context(), admin.BeaconCacheKey(tenantID)).Err()
+	response.OK(c, b)
+}
+
+func (h *LocationHandler) UnbindBeacon(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	deviceID := c.Param("device_id")
+	if deviceID == "" {
+		response.BadRequest(c, "device_id is required")
+		return
+	}
+	res := h.DB.Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, deviceID).Delete(&mysql.Beacon{})
+	if res.Error != nil {
+		response.InternalError(c, res.Error.Error())
+		return
+	}
+	_ = h.RDB.Del(c.Request.Context(), admin.BeaconCacheKey(tenantID)).Err()
+	response.OK(c, gin.H{"deleted": res.RowsAffected})
+}
+
+// --- Device Sync & In-App Push Messages ---
+
+type syncDeviceReq struct {
+	DeviceKey  string `json:"device_key" binding:"required"`
+	Platform   string `json:"platform"`
+	Model      string `json:"model"`
+	OSVersion  string `json:"os_version"`
+	AppVersion string `json:"app_version"`
+	PushToken  string `json:"push_token"`
+}
+
+func (h *LocationHandler) SyncDevice(c *gin.Context) {
+	var req syncDeviceReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	tenantID := middleware.GetTenantID(c)
+	userID := middleware.GetUserID(c)
+	now := time.Now()
+
+	var dev mysql.AppDevice
+	err := h.DB.Where("tenant_id = ? AND device_key = ?", tenantID, req.DeviceKey).First(&dev).Error
+	if err == nil {
+		dev.UserID = userID
+		dev.Platform = req.Platform
+		dev.Model = req.Model
+		dev.OSVersion = req.OSVersion
+		dev.AppVersion = req.AppVersion
+		if req.PushToken != "" {
+			dev.PushToken = req.PushToken
+		}
+		dev.LastSeenAt = now
+		if err := h.DB.Save(&dev).Error; err != nil {
+			response.InternalError(c, err.Error())
+			return
+		}
+		response.OK(c, dev)
+		return
+	}
+
+	dev = mysql.AppDevice{
+		TenantID:   tenantID,
+		UserID:     userID,
+		DeviceKey:  req.DeviceKey,
+		Platform:   req.Platform,
+		Model:      req.Model,
+		OSVersion:  req.OSVersion,
+		AppVersion: req.AppVersion,
+		PushToken:  req.PushToken,
+		LastSeenAt: now,
+	}
+	if err := h.DB.Create(&dev).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, dev)
+}
+
+func (h *LocationHandler) ListMessages(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	userID := middleware.GetUserID(c)
+	var list []mysql.AppMessage
+	if err := h.DB.Where("tenant_id = ? AND (user_id = ? OR user_id = 0)", tenantID, userID).
+		Order("id DESC").Limit(100).Find(&list).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	unread := 0
+	for _, m := range list {
+		if !m.IsRead {
+			unread++
+		}
+	}
+	response.OK(c, gin.H{"list": list, "unread_count": unread})
+}
+
+func (h *LocationHandler) MarkMessageRead(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	userID := middleware.GetUserID(c)
+	id := c.Param("id")
+	if err := h.DB.Model(&mysql.AppMessage{}).
+		Where("id = ? AND tenant_id = ? AND (user_id = ? OR user_id = 0)", id, tenantID, userID).
+		Update("is_read", true).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, nil)
+}
+
 type uploadPoint struct {
 	Source         string    `json:"source" binding:"required"`
 	Latitude       float64   `json:"latitude" binding:"required"`

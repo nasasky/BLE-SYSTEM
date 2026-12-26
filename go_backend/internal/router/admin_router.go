@@ -7,12 +7,13 @@ import (
 	"go_backend/internal/handler/admin"
 	"go_backend/internal/middleware"
 	"go_backend/internal/pkg/db"
+	"go_backend/internal/pkg/fcm"
 )
 
-func registerAdminRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clients) {
+func registerAdminRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clients, fcmClient *fcm.Client) {
 	authHandler := &admin.AuthHandler{DB: clients.MySQL, RDB: clients.Redis, Cfg: cfg}
 	rbacHandler := &admin.RBACHandler{DB: clients.MySQL, RDB: clients.Redis}
-	bizHandler := &admin.BusinessHandler{DB: clients.MySQL, Mongo: clients.Mongo, RDB: clients.Redis}
+	bizHandler := &admin.BusinessHandler{DB: clients.MySQL, Mongo: clients.Mongo, RDB: clients.Redis, FCM: fcmClient}
 
 	adminGroup := v1.Group("/admin")
 	adminGroup.POST("/auth/login", authHandler.Login)
@@ -59,5 +60,9 @@ func registerAdminRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Cl
 
 		adminAuth.GET("/tracks", middleware.RequirePerm(clients.MySQL, clients.Redis, "track:list"), bizHandler.ListTracks)
 		adminAuth.GET("/monitor/online", middleware.RequirePerm(clients.MySQL, clients.Redis, "dashboard:view"), bizHandler.OnlinePositions)
+
+		adminAuth.GET("/devices", middleware.RequirePerm(clients.MySQL, clients.Redis, "device:list"), bizHandler.ListAppDevices)
+		adminAuth.GET("/messages", middleware.RequirePerm(clients.MySQL, clients.Redis, "device:list"), bizHandler.ListMessages)
+		adminAuth.POST("/messages/send", middleware.RequirePerm(clients.MySQL, clients.Redis, "device:list"), bizHandler.SendMessage)
 	}
 }

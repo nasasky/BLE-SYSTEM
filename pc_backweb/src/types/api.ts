@@ -90,3 +90,31 @@ export interface PositionTrack {
   beacon_count: number
   recorded_at: string
 }
+
+export interface AppDevice {
+  id: number
+  tenant_id: number
+  user_id: number
+  username: string
+  nickname: string
+  device_key: string
+  platform: string
+  model: string
+  os_version: string
+  app_version: string
+  push_token: string
+  last_seen_at: string
+}
+
+export interface AppMessage {
+  id: number
+  tenant_id: number
+  user_id: number
+  device_id: number
+  title: string
+  content: string
+  msg_type: 'notice' | 'alert' | 'system'
+  sender_id: number
+  is_read: boolean
+  created_at: string
+}

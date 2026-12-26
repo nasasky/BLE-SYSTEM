@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +22,59 @@ class AppSession {
   final String tenantName;
   final String username;
   final String nickname;
+}
+
+class AppVenue {
+  const AppVenue({
+    required this.id,
+    required this.name,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final int id;
+  final String name;
+  final double latitude;
+  final double longitude;
+
+  factory AppVenue.fromJson(Map<String, dynamic> json) => AppVenue(
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    name: (json['name'] as String?) ?? '',
+    latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
+    longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
+  );
+}
+
+class AppMessage {
+  const AppMessage({
+    required this.id,
+    required this.title,
+    required this.content,
+    required this.msgType,
+    required this.isRead,
+    required this.isBroadcast,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String title;
+  final String content;
+  final String msgType;
+  final bool isRead;
+  final bool isBroadcast;
+  final DateTime createdAt;
+
+  factory AppMessage.fromJson(Map<String, dynamic> json) => AppMessage(
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    title: (json['title'] as String?) ?? '',
+    content: (json['content'] as String?) ?? '',
+    msgType: (json['msg_type'] as String?) ?? 'notice',
+    isRead: (json['is_read'] as bool?) ?? false,
+    isBroadcast: ((json['user_id'] as num?)?.toInt() ?? 0) == 0,
+    createdAt:
+        DateTime.tryParse((json['created_at'] as String?) ?? '') ??
+        DateTime.now(),
+  );
 }
 
 class TrackRecord {
@@ -61,7 +116,7 @@ class ApiClient {
 
   static const _defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080/api/v1/app',
+    defaultValue: 'http://192.168.31.231:8080/api/v1/app',
   );
   static const _kBaseUrl = 'app_api_base_url';
   static const _kToken = 'app_auth_token';
@@ -69,6 +124,7 @@ class ApiClient {
   static const _kTenantName = 'app_tenant_name';
   static const _kUsername = 'app_username';
   static const _kNickname = 'app_nickname';
+  static const _kDeviceKey = 'app_device_key';
 
   String baseUrl = _defaultBaseUrl;
   AppSession? session;
@@ -171,6 +227,69 @@ class ApiClient {
     if (session != null) 'Authorization': 'Bearer ${session!.token}',
   };
 
+  Future<List<AppVenue>> fetchVenues() async {
+    await ensureLoaded();
+    if (!isLoggedIn) return const [];
+    final uri = Uri.parse('$baseUrl/venues');
+    final resp = await http
+        .get(uri, headers: _authHeaders())
+        .timeout(const Duration(seconds: 10));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || (body['code'] as num?)?.toInt() != 0) {
+      throw Exception((body['message'] as String?) ?? '获取场地失败');
+    }
+    final rows = (body['data'] as List<dynamic>?) ?? const [];
+    return rows
+        .map((e) => AppVenue.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> bindBeacon({
+    required String deviceId,
+    required String name,
+    String advertisedName = '',
+    int venueId = 0,
+    required double latitude,
+    required double longitude,
+    int txPower = -59,
+  }) async {
+    await ensureLoaded();
+    if (!isLoggedIn) throw Exception('请先登录账号后再绑定信标');
+    final uri = Uri.parse('$baseUrl/beacons');
+    final resp = await http
+        .post(
+          uri,
+          headers: _authHeaders(),
+          body: jsonEncode({
+            'device_id': deviceId,
+            'name': name.trim(),
+            'advertised_name': advertisedName.trim(),
+            'venue_id': venueId,
+            'latitude': latitude,
+            'longitude': longitude,
+            'tx_power': txPower,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || (body['code'] as num?)?.toInt() != 0) {
+      throw Exception((body['message'] as String?) ?? '绑定信标失败');
+    }
+  }
+
+  Future<void> unbindBeacon(String deviceId) async {
+    await ensureLoaded();
+    if (!isLoggedIn) throw Exception('请先登录账号后再解绑信标');
+    final uri = Uri.parse('$baseUrl/beacons/${Uri.encodeComponent(deviceId)}');
+    final resp = await http
+        .delete(uri, headers: _authHeaders())
+        .timeout(const Duration(seconds: 10));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || (body['code'] as num?)?.toInt() != 0) {
+      throw Exception((body['message'] as String?) ?? '解绑信标失败');
+    }
+  }
+
   Future<List<Beacon>> fetchBeacons() async {
     await ensureLoaded();
     if (!isLoggedIn) return const [];
@@ -230,5 +349,68 @@ class ApiClient {
     return rows
         .map((e) => TrackRecord.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<String> _getOrCreateDeviceKey() async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString(_kDeviceKey);
+    if (existing != null && existing.isNotEmpty) return existing;
+    final rand = Random.secure();
+    final bytes = List<int>.generate(12, (_) => rand.nextInt(256));
+    final key =
+        'dev_${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
+    await prefs.setString(_kDeviceKey, key);
+    return key;
+  }
+
+  Future<void> syncDeviceInfo({String pushToken = ''}) async {
+    await ensureLoaded();
+    if (!isLoggedIn) return;
+    final deviceKey = await _getOrCreateDeviceKey();
+    final uri = Uri.parse('$baseUrl/device/sync');
+    await http
+        .post(
+          uri,
+          headers: _authHeaders(),
+          body: jsonEncode({
+            'device_key': deviceKey,
+            'platform': Platform.operatingSystem,
+            'model': Platform.localHostname,
+            'os_version': Platform.operatingSystemVersion,
+            'app_version': '1.0.0',
+            if (pushToken.isNotEmpty) 'push_token': pushToken,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+  }
+
+  Future<({List<AppMessage> list, int unreadCount})> fetchMessages() async {
+    await ensureLoaded();
+    if (!isLoggedIn) return (list: const <AppMessage>[], unreadCount: 0);
+    final uri = Uri.parse('$baseUrl/messages');
+    final resp = await http
+        .get(uri, headers: _authHeaders())
+        .timeout(const Duration(seconds: 10));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    if (resp.statusCode != 200 || (body['code'] as num?)?.toInt() != 0) {
+      throw Exception((body['message'] as String?) ?? '获取消息失败');
+    }
+    final data = (body['data'] as Map<String, dynamic>?) ?? {};
+    final rows = (data['list'] as List<dynamic>?) ?? const [];
+    return (
+      list: rows
+          .map((e) => AppMessage.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      unreadCount: (data['unread_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<void> markMessageRead(int id) async {
+    await ensureLoaded();
+    if (!isLoggedIn) return;
+    final uri = Uri.parse('$baseUrl/messages/$id/read');
+    await http
+        .post(uri, headers: _authHeaders())
+        .timeout(const Duration(seconds: 10));
   }
 }

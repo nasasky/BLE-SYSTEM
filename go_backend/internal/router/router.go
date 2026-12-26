@@ -6,10 +6,11 @@ import (
 	"go_backend/internal/config"
 	"go_backend/internal/middleware"
 	"go_backend/internal/pkg/db"
+	"go_backend/internal/pkg/fcm"
 	"go_backend/internal/pkg/response"
 )
 
-func Setup(cfg *config.Config, clients *db.Clients) *gin.Engine {
+func Setup(cfg *config.Config, clients *db.Clients, fcmClient *fcm.Client) *gin.Engine {
 	if cfg.Server.Mode != "" {
 		gin.SetMode(cfg.Server.Mode)
 	}
@@ -21,7 +22,7 @@ func Setup(cfg *config.Config, clients *db.Clients) *gin.Engine {
 	})
 
 	v1 := r.Group("/api/v1")
-	registerAdminRoutes(v1, cfg, clients)
+	registerAdminRoutes(v1, cfg, clients, fcmClient)
 	registerAppRoutes(v1, cfg, clients)
 
 	return r

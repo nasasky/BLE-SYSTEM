@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 	"strconv"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	mongomodel "go_backend/internal/model/mongo"
 	"go_backend/internal/model/mysql"
 	"go_backend/internal/pkg/db"
+	"go_backend/internal/pkg/fcm"
 	"go_backend/internal/pkg/response"
 )
 
@@ -23,6 +26,7 @@ type BusinessHandler struct {
 	DB    *gorm.DB
 	Mongo *mongo.Database
 	RDB   *redis.Client
+	FCM   *fcm.Client
 }
 
 func BeaconCacheKey(tenantID uint64) string {
@@ -218,4 +222,107 @@ func (h *BusinessHandler) OnlinePositions(c *gin.Context) {
 		}
 	}
 	response.OK(c, positions)
+}
+
+// --- App Devices & Push Messages ---
+
+type deviceWithUser struct {
+	mysql.AppDevice
+	Username string `json:"username"`
+	Nickname string `json:"nickname"`
+}
+
+func (h *BusinessHandler) ListAppDevices(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	var rows []deviceWithUser
+	err := h.DB.Table("app_devices d").
+		Select("d.*, u.username, u.nickname").
+		Joins("LEFT JOIN sys_users u ON u.id = d.user_id").
+		Where("d.tenant_id = ?", tenantID).
+		Order("d.last_seen_at DESC").
+		Scan(&rows).Error
+	if err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, rows)
+}
+
+func (h *BusinessHandler) ListMessages(c *gin.Context) {
+	var list []mysql.AppMessage
+	if err := h.DB.Scopes(db.TenantScope(middleware.GetTenantID(c))).
+		Order("id DESC").Limit(100).Find(&list).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, list)
+}
+
+func (h *BusinessHandler) SendMessage(c *gin.Context) {
+	var req struct {
+		UserID   uint64 `json:"user_id"` // 0 = broadcast to entire tenant
+		DeviceID uint64 `json:"device_id"`
+		Title    string `json:"title" binding:"required"`
+		Content  string `json:"content" binding:"required"`
+		MsgType  string `json:"msg_type"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	if req.MsgType == "" {
+		req.MsgType = "notice"
+	}
+	tenantID := middleware.GetTenantID(c)
+	msg := mysql.AppMessage{
+		TenantID: tenantID,
+		UserID:   req.UserID,
+		DeviceID: req.DeviceID,
+		Title:    req.Title,
+		Content:  req.Content,
+		MsgType:  req.MsgType,
+		SenderID: middleware.GetUserID(c),
+	}
+	if err := h.DB.Create(&msg).Error; err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	// Publish to Redis channel for real-time listeners.
+	if payload, err := json.Marshal(msg); err == nil {
+		_ = h.RDB.Publish(c.Request.Context(), fmt.Sprintf("t:%d:push", tenantID), payload).Err()
+	}
+
+	// Dispatch via FCM HTTP v1 to all matching device push_tokens.
+	fcmSent := 0
+	fcmFailed := 0
+	if h.FCM.Enabled() {
+		q := h.DB.Where("tenant_id = ? AND push_token <> ''", tenantID)
+		if req.DeviceID > 0 {
+			q = q.Where("id = ?", req.DeviceID)
+		} else if req.UserID > 0 {
+			q = q.Where("user_id = ?", req.UserID)
+		}
+		var targets []mysql.AppDevice
+		if err := q.Find(&targets).Error; err == nil {
+			data := map[string]string{
+				"message_id": strconv.FormatUint(msg.ID, 10),
+				"msg_type":   msg.MsgType,
+			}
+			for _, dev := range targets {
+				if err := h.FCM.Send(c.Request.Context(), dev.PushToken, msg.Title, msg.Content, data); err != nil {
+					log.Printf("[FCM] send to device %d failed: %v", dev.ID, err)
+					fcmFailed++
+				} else {
+					fcmSent++
+				}
+			}
+		}
+	}
+
+	response.OK(c, gin.H{
+		"message":     msg,
+		"fcm_enabled": h.FCM.Enabled(),
+		"fcm_sent":    fcmSent,
+		"fcm_failed":  fcmFailed,
+	})
 }

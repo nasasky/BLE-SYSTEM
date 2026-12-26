@@ -5,11 +5,13 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 
 	"go_backend/internal/config"
 	mongomodel "go_backend/internal/model/mongo"
 	"go_backend/internal/model/mysql"
 	"go_backend/internal/pkg/db"
+	"go_backend/internal/pkg/fcm"
 	"go_backend/internal/router"
 )
 
@@ -40,10 +42,38 @@ func main() {
 		return
 	}
 
-	r := router.Setup(cfg, clients)
-	addr := fmt.Sprintf(":%d", cfg.Server.Port)
+	fcmClient, err := fcm.New(cfg.FCM.ProjectID, cfg.FCM.CredentialsFile)
+	if err != nil {
+		log.Fatalf("init fcm failed: %v", err)
+	}
+
+	r := router.Setup(cfg, clients, fcmClient)
+	host := cfg.Server.Host
+	if host == "" {
+		host = "0.0.0.0"
+	}
+	addr := fmt.Sprintf("%s:%d", host, cfg.Server.Port)
 	log.Printf("go_backend listening on %s", addr)
+	logLANURLs(cfg.Server.Port)
 	if err := r.Run(addr); err != nil {
 		log.Fatalf("server exited: %v", err)
+	}
+}
+
+func logLANURLs(port int) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return
+	}
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() {
+			continue
+		}
+		ip4 := ipNet.IP.To4()
+		if ip4 == nil || ip4.IsLinkLocalUnicast() {
+			continue
+		}
+		log.Printf("  App API LAN URL: http://%s:%d/api/v1/app", ip4.String(), port)
 	}
 }

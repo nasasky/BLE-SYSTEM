@@ -12,6 +12,7 @@ import 'package:permission_handler/permission_handler.dart';
 import '../models/beacon.dart';
 import '../models/position_fix.dart';
 import 'api_client.dart';
+import 'push_service.dart';
 
 class LocationRepository extends ChangeNotifier {
   LocationRepository() : _ble = FlutterReactiveBle();
@@ -19,8 +20,11 @@ class LocationRepository extends ChangeNotifier {
   final FlutterReactiveBle _ble;
   final Map<String, Beacon> _registry = {};
   final Map<String, _BeaconReading> _readings = {};
+  final Map<String, DiscoveredBeaconItem> _nearby = {};
   final List<PositionFix> _uploadQueue = [];
   Timer? _uploadTimer;
+  Timer? _nearbyNotifyTimer;
+  bool _nearbyDirty = false;
   StreamSubscription<Position>? _gpsSubscription;
   StreamSubscription<DiscoveredDevice>? _bleSubscription;
   StreamSubscription<BleStatus>? _bleStatusSubscription;
@@ -35,18 +39,126 @@ class LocationRepository extends ChangeNotifier {
 
   int get detectedBeacons => _readings.length;
   int get configuredBeacons => _registry.length;
+  DiscoveredBeaconItem? findNearbyById(String id) => _nearby[id.toLowerCase()];
+
+  Beacon? findRegisteredBeacon(DiscoveredBeaconItem item) {
+    return _registry.values.cast<Beacon?>().firstWhere(
+      (b) =>
+          b != null &&
+          ((b.advertisedName != null && b.advertisedName!.isNotEmpty)
+              ? b.advertisedName!.toLowerCase() == item.name.toLowerCase()
+              : b.id.toLowerCase() == item.id.toLowerCase()),
+      orElse: () => null,
+    );
+  }
+
+  List<DiscoveredBeaconItem> get nearbyDevices {
+    final now = DateTime.now();
+    _nearby.removeWhere(
+      (_, item) => now.difference(item.seenAt).inSeconds > 20,
+    );
+    // Sort closest first using quantized distance buckets (registered first)
+    // so nearby devices stay at the top without micro-jitter swapping.
+    final items = _nearby.values.toList()
+      ..sort((a, b) {
+        if (a.isRegistered != b.isRegistered) {
+          return a.isRegistered ? -1 : 1;
+        }
+        final da = _estimatedDistanceBucket(a);
+        final db = _estimatedDistanceBucket(b);
+        if (da != db) {
+          return da.compareTo(db);
+        }
+        return a.firstSeenAt.compareTo(b.firstSeenAt);
+      });
+    return items;
+  }
+
+  int _estimatedDistanceBucket(DiscoveredBeaconItem item) {
+    final tx = item.measuredTxPower ?? -59;
+    final dist = math.pow(10, (tx - item.rssi) / 20).toDouble();
+    // Quantize to 1-meter buckets to avoid constant row swapping from jitter.
+    return dist.round();
+  }
 
   Future<void> start() async {
     await _loadBeacons();
+    ApiClient.instance.syncDeviceInfo().catchError((_) {});
+    PushService.instance.init().catchError((_) {});
     _uploadTimer?.cancel();
     _uploadTimer = Timer.periodic(
       const Duration(seconds: 10),
       (_) => _flushUploads(),
     );
+    _nearbyNotifyTimer?.cancel();
+    _nearbyNotifyTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_nearbyDirty) {
+        _nearbyDirty = false;
+        notifyListeners();
+      }
+    });
     await _startGps();
     await _startBle();
     await _initNotificationPermission();
     notifyListeners();
+  }
+
+  Future<void> reloadBeacons() async {
+    await _loadBeacons();
+    // Refresh registration flags on currently visible nearby items immediately.
+    _nearby.updateAll((key, item) {
+      final matched = findRegisteredBeacon(item);
+      return DiscoveredBeaconItem(
+        id: item.id,
+        name: item.name,
+        rssi: item.rssi,
+        seenAt: item.seenAt,
+        firstSeenAt: item.firstSeenAt,
+        isRegistered: matched != null,
+        registeredName: matched?.name,
+        iBeaconUuid: item.iBeaconUuid,
+        major: item.major,
+        minor: item.minor,
+        measuredTxPower: item.measuredTxPower,
+        uidNamespace: item.uidNamespace,
+        uidInstance: item.uidInstance,
+        batteryMv: item.batteryMv,
+        temperatureC: item.temperatureC,
+        advCount: item.advCount,
+        uptimeSeconds: item.uptimeSeconds,
+        serviceUuids: item.serviceUuids,
+        manufacturerHex: item.manufacturerHex,
+        connectable: item.connectable,
+      );
+    });
+    _readings.removeWhere((k, _) => !_registry.containsKey(k));
+    notifyListeners();
+  }
+
+  Future<void> bindBeacon({
+    required String deviceId,
+    required String name,
+    String advertisedName = '',
+    int venueId = 0,
+    required double latitude,
+    required double longitude,
+    int txPower = -59,
+  }) async {
+    await ApiClient.instance.bindBeacon(
+      deviceId: deviceId,
+      name: name,
+      advertisedName: advertisedName,
+      venueId: venueId,
+      latitude: latitude,
+      longitude: longitude,
+      txPower: txPower,
+    );
+    await reloadBeacons();
+  }
+
+  Future<void> unbindBeacon(String deviceId) async {
+    await ApiClient.instance.unbindBeacon(deviceId);
+    await reloadBeacons();
   }
 
   Future<void> _loadBeacons() async {
@@ -128,6 +240,14 @@ class LocationRepository extends ChangeNotifier {
             (position) {
               if (position.accuracy.isFinite && position.latitude.isFinite) {
                 if (_hasFreshIndoorReadings()) return;
+                final prev = fix;
+                if (prev != null &&
+                    prev.source == PositionSource.gps &&
+                    position.accuracy > 100 &&
+                    prev.accuracyMeters < 30 &&
+                    DateTime.now().difference(prev.updatedAt).inSeconds < 15) {
+                  return;
+                }
                 fix = PositionFix(
                   point: LatLng(position.latitude, position.longitude),
                   source: PositionSource.gps,
@@ -168,11 +288,8 @@ class LocationRepository extends ChangeNotifier {
       status = '请允许蓝牙权限以扫描室内信标';
       return;
     }
-    if (_registry.isEmpty) {
-      if (status != '请开启手机定位服务') {
-        status = 'GPS 已启用 · 尚未配置室内信标';
-      }
-      return;
+    if (_registry.isEmpty && status != '请开启手机定位服务') {
+      status = 'GPS 已启用 · 正在扫描附近蓝牙';
     }
     _bleSubscription = _ble
         .scanForDevices(withServices: const [], scanMode: ScanMode.lowLatency)
@@ -188,14 +305,69 @@ class LocationRepository extends ChangeNotifier {
                       : item.id.toLowerCase() == device.id.toLowerCase()),
               orElse: () => null,
             );
-            if (beacon == null) return;
-            _readings[beacon.id.toLowerCase()] = _BeaconReading(
-              beacon: beacon,
-              rssi: device.rssi,
-              seenAt: DateTime.now(),
+            final now = DateTime.now();
+            final key = device.id.toLowerCase();
+            final prev = _nearby[key];
+            final smoothedRssi = prev == null
+                ? device.rssi
+                : (prev.rssi * 0.7 + device.rssi * 0.3).round();
+            final isNew = prev == null;
+            final iBeacon = _parseIBeacon(device.manufacturerData);
+            final eddystone = _parseEddystone(device.serviceData);
+            final serviceUuids = device.serviceUuids
+                .map((u) => u.toString())
+                .toList(growable: false);
+            final mfgHex = _toHex(device.manufacturerData);
+            _nearby[key] = DiscoveredBeaconItem(
+              id: device.id,
+              name: device.name.isNotEmpty ? device.name : (prev?.name ?? ''),
+              rssi: smoothedRssi,
+              seenAt: now,
+              firstSeenAt: prev?.firstSeenAt ?? now,
+              isRegistered: beacon != null,
+              registeredName: beacon?.name,
+              iBeaconUuid: iBeacon?.uuid ?? prev?.iBeaconUuid,
+              major: iBeacon?.major ?? prev?.major,
+              minor: iBeacon?.minor ?? prev?.minor,
+              measuredTxPower:
+                  iBeacon?.txPower ??
+                  eddystone?.rangingData ??
+                  prev?.measuredTxPower,
+              uidNamespace: eddystone?.namespace ?? prev?.uidNamespace,
+              uidInstance: eddystone?.instance ?? prev?.uidInstance,
+              batteryMv: eddystone?.batteryMv ?? prev?.batteryMv,
+              temperatureC: eddystone?.temperatureC ?? prev?.temperatureC,
+              advCount: eddystone?.advCount ?? prev?.advCount,
+              uptimeSeconds: eddystone?.uptimeSeconds ?? prev?.uptimeSeconds,
+              serviceUuids: serviceUuids.isNotEmpty
+                  ? serviceUuids
+                  : (prev?.serviceUuids ?? const []),
+              manufacturerHex: mfgHex.isNotEmpty
+                  ? mfgHex
+                  : (prev?.manufacturerHex ?? ''),
+              connectable: device.connectable,
             );
-            _tryIndoorEstimate();
-            notifyListeners();
+            if (beacon != null) {
+              final rKey = beacon.id.toLowerCase();
+              final prevReading = _readings[rKey];
+              final rssiSmoothed = prevReading == null
+                  ? device.rssi
+                  : (prevReading.rssi * 0.7 + device.rssi * 0.3).round();
+              _readings[rKey] = _BeaconReading(
+                beacon: beacon,
+                rssi: rssiSmoothed,
+                seenAt: now,
+              );
+              if (_tryIndoorEstimate()) {
+                notifyListeners();
+              } else {
+                _nearbyDirty = true;
+              }
+            } else if (isNew) {
+              notifyListeners();
+            } else {
+              _nearbyDirty = true;
+            }
           },
           onError: (Object error) {
             status = 'BLE 扫描暂不可用';
@@ -207,7 +379,7 @@ class LocationRepository extends ChangeNotifier {
     scanning = true;
   }
 
-  void _tryIndoorEstimate() {
+  bool _tryIndoorEstimate() {
     final now = DateTime.now();
     _readings.removeWhere(
       (_, reading) => now.difference(reading.seenAt).inSeconds > 12,
@@ -215,7 +387,14 @@ class LocationRepository extends ChangeNotifier {
     final active = _readings.values
         .where((reading) => now.difference(reading.seenAt).inSeconds <= 12)
         .toList();
-    if (active.length < 3) return;
+    if (active.length < 3) return false;
+
+    final prev = fix;
+    if (prev != null &&
+        prev.source == PositionSource.ble &&
+        now.difference(prev.updatedAt).inMilliseconds < 2000) {
+      return false;
+    }
 
     var totalWeight = 0.0;
     var lat = 0.0;
@@ -229,9 +408,15 @@ class LocationRepository extends ChangeNotifier {
       lat += reading.beacon.latitude * weight;
       lng += reading.beacon.longitude * weight;
     }
+    var nextLat = lat / totalWeight;
+    var nextLng = lng / totalWeight;
+    if (prev != null && prev.source == PositionSource.ble) {
+      nextLat = prev.point.latitude * 0.75 + nextLat * 0.25;
+      nextLng = prev.point.longitude * 0.75 + nextLng * 0.25;
+    }
     final confidence = (active.length / 5).clamp(0.35, 0.9).toDouble();
     fix = PositionFix(
-      point: LatLng(lat / totalWeight, lng / totalWeight),
+      point: LatLng(nextLat, nextLng),
       source: PositionSource.ble,
       accuracyMeters: math.max(8, 28 / active.length),
       updatedAt: now,
@@ -240,6 +425,7 @@ class LocationRepository extends ChangeNotifier {
     );
     _enqueueFix(fix!);
     status = '室内信标估算';
+    return true;
   }
 
   bool _hasFreshIndoorReadings() {
@@ -331,11 +517,175 @@ class LocationRepository extends ChangeNotifier {
   @override
   void dispose() {
     _uploadTimer?.cancel();
+    _nearbyNotifyTimer?.cancel();
     _gpsSubscription?.cancel();
     _bleSubscription?.cancel();
     _bleStatusSubscription?.cancel();
     super.dispose();
   }
+}
+
+class DiscoveredBeaconItem {
+  const DiscoveredBeaconItem({
+    required this.id,
+    required this.name,
+    required this.rssi,
+    required this.seenAt,
+    required this.firstSeenAt,
+    required this.isRegistered,
+    this.registeredName,
+    this.iBeaconUuid,
+    this.major,
+    this.minor,
+    this.measuredTxPower,
+    this.uidNamespace,
+    this.uidInstance,
+    this.batteryMv,
+    this.temperatureC,
+    this.advCount,
+    this.uptimeSeconds,
+    this.serviceUuids = const [],
+    this.manufacturerHex = '',
+    this.connectable = Connectable.unknown,
+  });
+
+  final String id;
+  final String name;
+  final int rssi;
+  final DateTime seenAt;
+  final DateTime firstSeenAt;
+  final bool isRegistered;
+  final String? registeredName;
+  final String? iBeaconUuid;
+  final int? major;
+  final int? minor;
+  final int? measuredTxPower;
+  final String? uidNamespace;
+  final String? uidInstance;
+  final int? batteryMv;
+  final double? temperatureC;
+  final int? advCount;
+  final int? uptimeSeconds;
+  final List<String> serviceUuids;
+  final String manufacturerHex;
+  final Connectable connectable;
+
+  bool get isIBeacon => iBeaconUuid != null;
+  bool get hasEddystoneUid => uidNamespace != null && uidInstance != null;
+  bool get hasTelemetry => batteryMv != null || temperatureC != null;
+}
+
+class _EddystoneData {
+  const _EddystoneData({
+    this.namespace,
+    this.instance,
+    this.rangingData,
+    this.batteryMv,
+    this.temperatureC,
+    this.advCount,
+    this.uptimeSeconds,
+  });
+
+  final String? namespace;
+  final String? instance;
+  final int? rangingData;
+  final int? batteryMv;
+  final double? temperatureC;
+  final int? advCount;
+  final int? uptimeSeconds;
+}
+
+_EddystoneData? _parseEddystone(Map<Uuid, Uint8List> serviceData) {
+  Uint8List? frame;
+  for (final entry in serviceData.entries) {
+    final key = entry.key.toString().toLowerCase();
+    if (key == 'feaa' || key.startsWith('0000feaa-')) {
+      frame = entry.value;
+      break;
+    }
+  }
+  if (frame == null || frame.isEmpty) return null;
+
+  final frameType = frame[0];
+  // Eddystone-UID (0x00): [type, txPower(int8), namespace(10), instance(6)]
+  if (frameType == 0x00 && frame.length >= 18) {
+    final tx = frame[1].toSigned(8);
+    final ns = frame
+        .sublist(2, 12)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
+    final inst = frame
+        .sublist(12, 18)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
+    return _EddystoneData(namespace: ns, instance: inst, rangingData: tx);
+  }
+
+  // Eddystone-TLM (0x20, version 0x00):
+  // [type, version, vbatt(2 BE mV), temp(2 8.8 signed), advCnt(4 BE), secCnt(4 BE 0.1s)]
+  if (frameType == 0x20 && frame.length >= 14 && frame[1] == 0x00) {
+    final vbatt = (frame[2] << 8) | frame[3];
+    final tempInt = frame[4].toSigned(8);
+    final tempFrac = frame[5];
+    final rawTemp = tempInt + (tempFrac / 256.0);
+    final tempC = (tempInt == -128 && tempFrac == 0) ? null : rawTemp;
+    final advCnt =
+        (frame[6] << 24) | (frame[7] << 16) | (frame[8] << 8) | frame[9];
+    final tenths =
+        (frame[10] << 24) | (frame[11] << 16) | (frame[12] << 8) | frame[13];
+    return _EddystoneData(
+      batteryMv: vbatt > 0 ? vbatt : null,
+      temperatureC: tempC,
+      advCount: advCnt,
+      uptimeSeconds: tenths ~/ 10,
+    );
+  }
+  return null;
+}
+
+class _IBeaconData {
+  const _IBeaconData({
+    required this.uuid,
+    required this.major,
+    required this.minor,
+    required this.txPower,
+  });
+
+  final String uuid;
+  final int major;
+  final int minor;
+  final int txPower;
+}
+
+_IBeaconData? _parseIBeacon(Uint8List data) {
+  // Apple iBeacon frame inside manufacturerData:
+  // [0x4C, 0x00, 0x02, 0x15, 16-byte UUID, 2-byte Major, 2-byte Minor, 1-byte TxPower]
+  if (data.length < 25) return null;
+  if (data[0] != 0x4C || data[1] != 0x00 || data[2] != 0x02 || data[3] != 0x15) {
+    return null;
+  }
+  final hex = data
+      .sublist(4, 20)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join()
+      .toUpperCase();
+  final uuid =
+      '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+      '${hex.substring(20, 32)}';
+  final major = (data[20] << 8) | data[21];
+  final minor = (data[22] << 8) | data[23];
+  final txPower = data[24].toSigned(8);
+  return _IBeaconData(uuid: uuid, major: major, minor: minor, txPower: txPower);
+}
+
+String _toHex(Uint8List data) {
+  if (data.isEmpty) return '';
+  return data
+      .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
+      .join(' ');
 }
 
 class _BeaconReading {

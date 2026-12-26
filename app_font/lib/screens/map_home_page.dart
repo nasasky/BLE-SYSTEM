@@ -46,9 +46,25 @@ class _MapHomePageState extends State<MapHomePage> with WidgetsBindingObserver {
 
   void _onLocationChanged() {
     final fix = _location.fix;
-    if (fix == null || fix == _lastCameraFix || _mapController == null) return;
-    _lastCameraFix = fix;
-    _mapController!.animateCamera(CameraUpdate.newLatLngZoom(fix.point, 17));
+    if (fix == null || _mapController == null) return;
+    final prev = _lastCameraFix;
+    if (prev == null) {
+      _lastCameraFix = fix;
+      _mapController!.animateCamera(CameraUpdate.newLatLngZoom(fix.point, 17));
+      return;
+    }
+    // Only re-center automatically if the user moved significantly (>80m),
+    // so minor GPS/BLE jitter never hijacks the map camera.
+    final moved = Geolocator.distanceBetween(
+      prev.point.latitude,
+      prev.point.longitude,
+      fix.point.latitude,
+      fix.point.longitude,
+    );
+    if (moved > 80) {
+      _lastCameraFix = fix;
+      _mapController!.animateCamera(CameraUpdate.newLatLng(fix.point));
+    }
   }
 
   @override
