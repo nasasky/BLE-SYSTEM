@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/apple_ui.dart';
+import '../widgets/app_notice_dialog.dart';
 import 'map_home_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -11,7 +12,6 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final _formKey = GlobalKey<FormState>();
   final _account = TextEditingController();
   final _password = TextEditingController();
   bool _hidePassword = true;
@@ -30,7 +30,24 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _submitLogin() {
-    if (!_formKey.currentState!.validate()) return;
+    if (_account.text.trim().isEmpty) {
+      showAppNoticeDialog(
+        context,
+        title: '账号不能为空',
+        message: '请输入邮箱或手机号后再继续。',
+        icon: Icons.person_outline_rounded,
+      );
+      return;
+    }
+    if (_password.text.isEmpty) {
+      showAppNoticeDialog(
+        context,
+        title: '密码不能为空',
+        message: '请输入密码后再继续。',
+        icon: Icons.lock_outline_rounded,
+      );
+      return;
+    }
     // Authentication is not backed by a server yet. Keep the demo flow usable
     // by returning to the local map after the form has been completed.
     _continueLocally();
@@ -103,7 +120,6 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   const SizedBox(height: 36),
                   Form(
-                    key: _formKey,
                     child: Container(
                       decoration: appleCardDecoration(radius: 20),
                       child: Column(
@@ -120,10 +136,6 @@ class _LoginPageState extends State<LoginPage> {
                               label: '账号',
                               hint: '邮箱或手机号',
                             ),
-                            validator: (value) =>
-                                value == null || value.trim().isEmpty
-                                ? '请输入邮箱或手机号'
-                                : null,
                           ),
                           const Divider(
                             height: 1,
@@ -158,8 +170,6 @@ class _LoginPageState extends State<LoginPage> {
                                     ),
                                   ),
                                 ),
-                            validator: (value) =>
-                                value == null || value.isEmpty ? '请输入密码' : null,
                           ),
                         ],
                       ),
@@ -168,10 +178,12 @@ class _LoginPageState extends State<LoginPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () => ScaffoldMessenger.of(context)
-                          .showSnackBar(
-                            const SnackBar(content: Text('找回密码服务尚未接入')),
-                          ),
+                      onPressed: () => showAppNoticeDialog(
+                        context,
+                        title: '找回密码',
+                        message: '密码找回服务尚未接入，请先使用本机体验。',
+                        icon: Icons.lock_reset_rounded,
+                      ),
                       style: TextButton.styleFrom(
                         foregroundColor: AppleColors.brand,
                       ),

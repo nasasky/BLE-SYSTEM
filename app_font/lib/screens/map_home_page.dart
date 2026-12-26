@@ -86,10 +86,13 @@ class _MapHomePageState extends State<MapHomePage> with WidgetsBindingObserver {
                     children: [
                       Positioned.fill(
                         child: !_mapMounted
-                            ? const ColoredBox(color: AppleColors.systemGroupedBg)
+                            ? const ColoredBox(
+                                color: AppleColors.systemGroupedBg,
+                              )
                             : AnimatedBuilder(
                                 animation: _location,
                                 builder: (context, _) => GoogleMap(
+                                  style: _modernMapStyle,
                                   initialCameraPosition: const CameraPosition(
                                     // Keep a useful portrait map visible until GPS provides a fix.
                                     target: LatLng(34.5, 105.0),
@@ -271,6 +274,30 @@ class _MapHomePageState extends State<MapHomePage> with WidgetsBindingObserver {
     strokeWidth: 1,
   );
 }
+
+const _modernMapStyle = '''
+[
+  {"elementType":"geometry","stylers":[{"color":"#F3F5F2"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#66736D"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#F7F8F5"}]},
+  {"featureType":"administrative","elementType":"geometry.stroke","stylers":[{"color":"#D9E0DB"}]},
+  {"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#53645D"}]},
+  {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#E8F0E9"}]},
+  {"featureType":"poi","elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+  {"featureType":"poi.business","elementType":"all","stylers":[{"visibility":"off"}]},
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#DCEBE1"}]},
+  {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#789181"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#FFFFFF"}]},
+  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#E7EBE8"}]},
+  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#78847E"}]},
+  {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#FCFDFC"}]},
+  {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#E5ECE8"}]},
+  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#D8E1DC"}]},
+  {"featureType":"transit","elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#DCECF0"}]},
+  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#71909A"}]}
+]
+''';
 
 class _FloatingTabBar extends StatelessWidget {
   const _FloatingTabBar({
