@@ -21,6 +21,8 @@ class LocationRepository extends ChangeNotifier {
   final Map<String, Beacon> _registry = {};
   final Map<String, _BeaconReading> _readings = {};
   final Map<String, DiscoveredBeaconItem> _nearby = {};
+  final Map<String, DateTime> _lastCheckinAttempt = {};
+  final Map<String, _BeaconReportState> _lastReports = {};
   final List<PositionFix> _uploadQueue = [];
   Timer? _uploadTimer;
   Timer? _nearbyNotifyTimer;
@@ -101,7 +103,7 @@ class LocationRepository extends ChangeNotifier {
     });
     _observeTimer?.cancel();
     _observeTimer = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 5),
       (_) => _flushBeaconObservations(),
     );
     await _startGps();
@@ -219,33 +221,87 @@ class LocationRepository extends ChangeNotifier {
   Future<void> _flushBeaconObservations() async {
     if (!ApiClient.instance.isLoggedIn) return;
     final now = DateTime.now();
-    final observed = _nearby.values
-        .where(
-          (item) =>
-              item.isRegistered &&
-              now.difference(item.seenAt).inSeconds <= 25,
-        )
-        .map((item) {
-          final currentFix = fix;
-          final registered = findRegisteredBeacon(item);
-          return <String, dynamic>{
-            'device_id': registered?.id ?? item.id,
-            'rssi': item.rssi,
-            if (currentFix != null) ...{
-              'latitude': currentFix.point.latitude,
-              'longitude': currentFix.point.longitude,
-              'accuracy': currentFix.accuracyMeters,
-            },
-            if (item.batteryMv != null) 'battery_mv': item.batteryMv,
-            if (item.temperatureC != null) 'temperature_c': item.temperatureC,
-          };
-        })
-        .toList();
+    final observed = <Map<String, dynamic>>[];
+
+    for (final item in _nearby.values) {
+      if (!item.isRegistered || now.difference(item.seenAt).inSeconds > 15) {
+        continue;
+      }
+      final registered = findRegisteredBeacon(item);
+      final devId = registered?.id ?? item.id;
+      final key = devId.toLowerCase();
+      final prev = _lastReports[key];
+
+      String? reason;
+      if (prev == null || now.difference(prev.reportedAt).inSeconds > 60) {
+        reason = 'first_seen';
+      } else if (now.difference(prev.reportedAt).inSeconds >= 5 &&
+          (item.rssi - prev.rssi).abs() >= 5) {
+        reason = 'signal_change';
+      } else if (now.difference(prev.reportedAt).inSeconds >= 30) {
+        reason = 'heartbeat';
+      }
+      if (reason == null) continue;
+
+      final rawTx = registered?.txPower ?? item.measuredTxPower ?? -59;
+      final tx = (rawTx >= -95 && rawTx <= -40) ? rawTx : -59;
+      final distance = math
+          .pow(10, (tx - item.rssi) / 25)
+          .toDouble()
+          .clamp(0.1, 99.9);
+
+      final currentFix = fix;
+      observed.add(<String, dynamic>{
+        'device_id': devId,
+        'rssi': item.rssi,
+        'distance_m': double.parse(distance.toStringAsFixed(1)),
+        'reason': reason,
+        if (currentFix != null) ...{
+          'latitude': currentFix.point.latitude,
+          'longitude': currentFix.point.longitude,
+          'accuracy': currentFix.accuracyMeters,
+        },
+        if (item.batteryMv != null) 'battery_mv': item.batteryMv,
+        if (item.temperatureC != null) 'temperature_c': item.temperatureC,
+      });
+      _lastReports[key] = _BeaconReportState(
+        rssi: item.rssi,
+        reportedAt: now,
+      );
+    }
+
     if (observed.isEmpty) return;
     try {
       await ApiClient.instance.reportBeaconObservations(observed);
     } catch (_) {
-      // Best-effort heartbeat; will retry on next cycle.
+      // Allow retry on next 5s tick if network failed.
+      for (final o in observed) {
+        _lastReports.remove((o['device_id'] as String).toLowerCase());
+      }
+    }
+  }
+
+  Future<void> _maybeAutoCheckin(
+    String deviceId,
+    int rssi,
+    DateTime now,
+  ) async {
+    if (!ApiClient.instance.isLoggedIn || rssi < -85) return;
+    final key = deviceId.toLowerCase();
+    final last = _lastCheckinAttempt[key];
+    if (last != null && now.difference(last).inSeconds < 60) return;
+    _lastCheckinAttempt[key] = now;
+    try {
+      final res = await ApiClient.instance.autoPatrolCheckin(
+        deviceId: deviceId,
+        rssi: rssi,
+      );
+      if (res['matched'] == true) {
+        status = '已自动巡检打卡：${res['point_name'] ?? deviceId}';
+        notifyListeners();
+      }
+    } catch (_) {
+      // Retry on next 60s window.
     }
   }
 
@@ -398,6 +454,11 @@ class LocationRepository extends ChangeNotifier {
                 rssi: rssiSmoothed,
                 seenAt: now,
               );
+              _maybeAutoCheckin(beacon.id, rssiSmoothed, now);
+              // First appearance triggers an immediate report for real-time monitoring.
+              if (prevReading == null) {
+                unawaited(_flushBeaconObservations());
+              }
               if (_tryIndoorEstimate()) {
                 notifyListeners();
               } else {
@@ -720,7 +781,10 @@ _IBeaconData? _parseIBeacon(Uint8List data) {
       '${hex.substring(20, 32)}';
   final major = (data[20] << 8) | data[21];
   final minor = (data[22] << 8) | data[23];
-  final txPower = data[24].toSigned(8);
+  final rawTx = data[24].toSigned(8);
+  // Standard 1m iBeacon measured RSSI sits in [-95, -40] dBm.
+  // Some beacons (e.g. CP101) emit chip/0m power like -24 dBm; ignore those.
+  final txPower = (rawTx >= -95 && rawTx <= -40) ? rawTx : -59;
   return _IBeaconData(uuid: uuid, major: major, minor: minor, txPower: txPower);
 }
 
@@ -729,6 +793,13 @@ String _toHex(Uint8List data) {
   return data
       .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
       .join(' ');
+}
+
+class _BeaconReportState {
+  const _BeaconReportState({required this.rssi, required this.reportedAt});
+
+  final int rssi;
+  final DateTime reportedAt;
 }
 
 class _BeaconReading {

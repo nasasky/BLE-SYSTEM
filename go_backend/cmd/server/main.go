@@ -12,6 +12,7 @@ import (
 	"go_backend/internal/model/mysql"
 	"go_backend/internal/pkg/db"
 	"go_backend/internal/pkg/fcm"
+	"go_backend/internal/pkg/notify"
 	"go_backend/internal/router"
 )
 
@@ -46,6 +47,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("init fcm failed: %v", err)
 	}
+
+	// Start background overdue patrol checker (sends FCM reminders).
+	notify.StartOverduePatrolWatcher(context.Background(), clients.MySQL, clients.Redis, fcmClient)
 
 	r := router.Setup(cfg, clients, fcmClient)
 	host := cfg.Server.Host

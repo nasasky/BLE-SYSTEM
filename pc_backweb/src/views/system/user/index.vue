@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { roleApi, userApi } from '@/api/admin'
 import type { SysRole, SysUser } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const loading = ref(false)
 const users = ref<SysUser[]>([])
@@ -28,6 +30,7 @@ const filteredUsers = computed(() => {
     (u) => u.username.toLowerCase().includes(kw) || u.nickname.toLowerCase().includes(kw) || u.phone.includes(kw),
   )
 })
+const { page, pageSize, total, pagedData } = usePagination(filteredUsers)
 
 async function loadData() {
   loading.value = true
@@ -97,7 +100,7 @@ onMounted(loadData)
         <el-tag type="info" effect="plain">共 {{ filteredUsers.length }} 个账号</el-tag>
       </div>
 
-      <el-table :data="filteredUsers" v-loading="loading">
+      <el-table :data="pagedData" v-loading="loading">
         <el-table-column label="账号" min-width="180">
           <template #default="{ row }">
             <div style="display: flex; align-items: center; gap: 10px">
@@ -133,6 +136,7 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑账号' : '新增账号'" width="500px">

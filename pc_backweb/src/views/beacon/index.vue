@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { beaconApi, venueApi } from '@/api/admin'
-import type { Beacon, Venue } from '@/types/api'
+import type { Beacon, BeaconReportLog, Venue } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
+const activeTab = ref('list')
 const loading = ref(false)
 const list = ref<Beacon[]>([])
+const reports = ref<BeaconReportLog[]>([])
+const reportDeviceFilter = ref('')
 const venues = ref<Venue[]>([])
 const keyword = ref('')
 const dialogVisible = ref(false)
@@ -62,16 +67,29 @@ const filteredList = computed(() => {
       b.device_id.toLowerCase().includes(kw),
   )
 })
+const beaconPager = usePagination(filteredList)
+const reportPager = usePagination(reports)
 
 async function loadData() {
   loading.value = true
   try {
-    const [bRes, vRes] = await Promise.all([beaconApi.list(), venueApi.list()])
+    const [bRes, vRes, rRes] = await Promise.all([
+      beaconApi.list(),
+      venueApi.list(),
+      beaconApi.reports({ device_id: reportDeviceFilter.value.trim() || undefined }),
+    ])
     list.value = bRes || []
     venues.value = vRes || []
+    reports.value = rRes || []
   } finally {
     loading.value = false
   }
+}
+
+function reasonTag(reason: string) {
+  if (reason === 'first_seen') return { text: '首次出现', type: 'success' as const }
+  if (reason === 'signal_change') return { text: '信号变化', type: 'warning' as const }
+  return { text: '心跳保活', type: 'info' as const }
 }
 
 function openCreate() {
@@ -129,11 +147,35 @@ onMounted(loadData)
 
     <div class="surface-card">
       <div class="surface-card-header">
-        <el-input v-model="keyword" :prefix-icon="Search" placeholder="搜索信标名称、广播名或设备ID" clearable style="width: 280px" />
-        <el-tag type="info" effect="plain">共 {{ filteredList.length }} 枚信标</el-tag>
+        <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
+          <el-tabs v-model="activeTab" style="margin-bottom: -14px">
+            <el-tab-pane :label="`信标台账 (${filteredList.length})`" name="list" />
+            <el-tab-pane :label="`上报记录 (${reports.length})`" name="reports" />
+          </el-tabs>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <el-input
+            v-if="activeTab === 'list'"
+            v-model="keyword"
+            :prefix-icon="Search"
+            placeholder="搜索信标名称、广播名或设备ID"
+            clearable
+            style="width: 240px"
+          />
+          <el-input
+            v-else
+            v-model="reportDeviceFilter"
+            :prefix-icon="Search"
+            placeholder="按设备 ID 筛选"
+            clearable
+            style="width: 210px"
+            @keyup.enter="loadData"
+          />
+          <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新</el-button>
+        </div>
       </div>
 
-      <el-table :data="filteredList" v-loading="loading" empty-text="暂无信标配置">
+      <el-table v-if="activeTab === 'list'" :data="beaconPager.pagedData.value" v-loading="loading" empty-text="暂无信标配置">
         <el-table-column prop="name" label="信标名称" min-width="150">
           <template #default="{ row }"><strong>{{ row.name }}</strong></template>
         </el-table-column>
@@ -199,6 +241,62 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
+
+      <el-table v-else :data="reportPager.pagedData.value" v-loading="loading" empty-text="暂无信标上报记录">
+        <el-table-column label="信标" min-width="150">
+          <template #default="{ row }">
+            <strong>{{ row.beacon_name }}</strong>
+            <div style="font-size: 11.5px; color: #7b96a8">{{ row.device_id }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="上报人" width="130">
+          <template #default="{ row }">{{ row.nickname || row.username || `#${row.user_id}` }}</template>
+        </el-table-column>
+        <el-table-column label="触发原因" width="100">
+          <template #default="{ row }">
+            <el-tag :type="reasonTag(row.reason).type" size="small">{{ reasonTag(row.reason).text }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="信号 / 估算距离" width="160">
+          <template #default="{ row }">
+            <span class="mono-code tabular-nums">{{ row.rssi }} dBm</span>
+            <span style="margin-left: 6px; color: #2dd4bf; font-weight: 600">≈ {{ row.distance_m.toFixed(1) }} m</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="电量 / 温度" width="120">
+          <template #default="{ row }">
+            <span v-if="row.battery_mv">{{ (row.battery_mv / 1000).toFixed(2) }}V</span>
+            <span v-if="row.temperature_c != null" style="margin-left: 4px">{{ row.temperature_c.toFixed(1) }}°C</span>
+            <span v-if="!row.battery_mv && row.temperature_c == null">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="手机位置 / 出口 IP" min-width="210">
+          <template #default="{ row }">
+            <div style="font-size: 12px">
+              <span v-if="row.latitude && row.longitude" class="tabular-nums">
+                {{ row.latitude.toFixed(5) }}, {{ row.longitude.toFixed(5) }}
+              </span>
+              <span v-else>-</span>
+              <div style="color: #7b96a8">IP: {{ row.client_ip || '-' }}</div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reported_at" label="上报时间" min-width="180">
+          <template #default="{ row }"><span class="tabular-nums">{{ row.reported_at }}</span></template>
+        </el-table-column>
+      </el-table>
+      <TablePagination
+        v-if="activeTab === 'list'"
+        v-model:page="beaconPager.page.value"
+        v-model:page-size="beaconPager.pageSize.value"
+        :total="beaconPager.total.value"
+      />
+      <TablePagination
+        v-else
+        v-model:page="reportPager.page.value"
+        v-model:page-size="reportPager.pageSize.value"
+        :total="reportPager.total.value"
+      />
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑信标' : '新增信标'" width="540px">

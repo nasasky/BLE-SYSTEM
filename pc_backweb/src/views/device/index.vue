@@ -4,11 +4,15 @@ import { ElMessage } from 'element-plus'
 import { Bell, Refresh, Promotion } from '@element-plus/icons-vue'
 import { deviceApi } from '@/api/admin'
 import type { AppDevice, AppMessage } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const activeTab = ref('devices')
 const loading = ref(false)
 const devices = ref<AppDevice[]>([])
 const messages = ref<AppMessage[]>([])
+const devicePager = usePagination(devices)
+const msgPager = usePagination(messages)
 
 const dialogVisible = ref(false)
 const targetLabel = ref('全部租户成员')
@@ -78,7 +82,7 @@ onMounted(loadData)
         </el-tabs>
       </div>
 
-      <el-table v-if="activeTab === 'devices'" :data="devices" v-loading="loading" empty-text="暂无已同步的 App 终端">
+      <el-table v-if="activeTab === 'devices'" :data="devicePager.pagedData.value" v-loading="loading" empty-text="暂无已同步的 App 终端">
         <el-table-column label="关联账号" min-width="150">
           <template #default="{ row }">
             <strong>{{ row.nickname || row.username || `用户 #${row.user_id}` }}</strong>
@@ -114,7 +118,7 @@ onMounted(loadData)
         </el-table-column>
       </el-table>
 
-      <el-table v-else :data="messages" v-loading="loading" empty-text="暂无推送记录">
+      <el-table v-else :data="msgPager.pagedData.value" v-loading="loading" empty-text="暂无推送记录">
         <el-table-column prop="id" label="ID" width="80">
           <template #default="{ row }"><span class="mono-code">#{{ row.id }}</span></template>
         </el-table-column>
@@ -138,6 +142,18 @@ onMounted(loadData)
           <template #default="{ row }"><span class="tabular-nums">{{ row.created_at }}</span></template>
         </el-table-column>
       </el-table>
+      <TablePagination
+        v-if="activeTab === 'devices'"
+        v-model:page="devicePager.page.value"
+        v-model:page-size="devicePager.pageSize.value"
+        :total="devicePager.total.value"
+      />
+      <TablePagination
+        v-else
+        v-model:page="msgPager.page.value"
+        v-model:page-size="msgPager.pageSize.value"
+        :total="msgPager.total.value"
+      />
     </div>
 
     <el-dialog v-model="dialogVisible" title="发送推送消息" width="480px">

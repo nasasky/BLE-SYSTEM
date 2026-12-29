@@ -1,5 +1,20 @@
 import request from './request'
-import type { AppDevice, AppMessage, Beacon, PositionTrack, ProfileResponse, SysMenu, SysRole, SysUser, Tenant, Venue } from '@/types/api'
+import type {
+  AppDevice,
+  AppMessage,
+  Beacon,
+  BeaconReportLog,
+  PatrolCheckin,
+  PatrolPoint,
+  PatrolTask,
+  PositionTrack,
+  ProfileResponse,
+  SysMenu,
+  SysRole,
+  SysUser,
+  Tenant,
+  Venue,
+} from '@/types/api'
 
 export const authApi = {
   login: (data: { tenant_code: string; username: string; password: string }) =>
@@ -45,6 +60,8 @@ export const venueApi = {
 
 export const beaconApi = {
   list: (venue_id?: number) => request.get<never, Beacon[]>('/admin/beacons', { params: { venue_id } }),
+  reports: (params?: { device_id?: string; user_id?: number }) =>
+    request.get<never, BeaconReportLog[]>('/admin/beacons/reports', { params }),
   create: (data: Partial<Beacon>) => request.post<never, Beacon>('/admin/beacons', data),
   update: (id: number, data: Partial<Beacon>) => request.put<never, void>(`/admin/beacons/${id}`, data),
   remove: (id: number) => request.delete<never, void>(`/admin/beacons/${id}`),
@@ -61,4 +78,15 @@ export const deviceApi = {
   messages: () => request.get<never, AppMessage[]>('/admin/messages'),
   sendMessage: (data: { user_id: number; device_id?: number; title: string; content: string; msg_type: string }) =>
     request.post<never, AppMessage>('/admin/messages/send', data),
+}
+
+export const patrolApi = {
+  points: () => request.get<never, PatrolPoint[]>('/admin/patrol/points'),
+  createPoint: (data: Partial<PatrolPoint>) => request.post<never, PatrolPoint>('/admin/patrol/points', data),
+  deletePoint: (id: number) => request.delete<never, void>(`/admin/patrol/points/${id}`),
+  tasks: () => request.get<never, PatrolTask[]>('/admin/patrol/tasks'),
+  createTask: (data: { title: string; assignee_id: number; point_ids: number[]; due_at: string }) =>
+    request.post<never, PatrolTask>('/admin/patrol/tasks', data),
+  deleteTask: (id: number) => request.delete<never, void>(`/admin/patrol/tasks/${id}`),
+  checkins: () => request.get<never, PatrolCheckin[]>('/admin/patrol/checkins'),
 }

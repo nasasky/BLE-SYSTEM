@@ -202,3 +202,11 @@ body,
 .el-tabs__nav-wrap::after {
   background-color: #183044 !important;
 }
+
+.el-pagination {
+  --el-pagination-bg-color: #0f2030;
+  --el-pagination-text-color: #93b0c2;
+  --el-pagination-button-color: #93b0c2;
+  --el-pagination-button-disabled-bg-color: #0c1926;
+  --el-pagination-hover-color: #2dd4bf;
+}

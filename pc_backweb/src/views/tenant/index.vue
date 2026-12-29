@@ -4,9 +4,12 @@ import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { tenantApi } from '@/api/admin'
 import type { Tenant } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const loading = ref(false)
 const list = ref<Tenant[]>([])
+const { page, pageSize, total, pagedData } = usePagination(list)
 const dialogVisible = ref(false)
 const form = reactive({
   name: '',
@@ -54,7 +57,7 @@ onMounted(loadData)
     </div>
 
     <div class="surface-card">
-      <el-table :data="list" v-loading="loading">
+      <el-table :data="pagedData" v-loading="loading">
         <el-table-column prop="id" label="ID" width="80">
           <template #default="{ row }"><span class="mono-code">#{{ row.id }}</span></template>
         </el-table-column>
@@ -83,6 +86,7 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
     </div>
 
     <el-dialog v-model="dialogVisible" title="开通新租户" width="500px">

@@ -23,7 +23,7 @@ func Setup(cfg *config.Config, clients *db.Clients, fcmClient *fcm.Client) *gin.
 
 	v1 := r.Group("/api/v1")
 	registerAdminRoutes(v1, cfg, clients, fcmClient)
-	registerAppRoutes(v1, cfg, clients)
+	registerAppRoutes(v1, cfg, clients, fcmClient)
 
 	return r
 }

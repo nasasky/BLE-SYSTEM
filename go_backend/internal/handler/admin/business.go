@@ -111,6 +111,33 @@ func (h *BusinessHandler) ListBeacons(c *gin.Context) {
 	response.OK(c, beacons)
 }
 
+func (h *BusinessHandler) ListBeaconReports(c *gin.Context) {
+	tenantID := middleware.GetTenantID(c)
+	filter := bson.M{"tenant_id": tenantID}
+	if did := c.Query("device_id"); did != "" {
+		filter["device_id"] = bson.M{"$regex": did, "$options": "i"}
+	}
+	if uidStr := c.Query("user_id"); uidStr != "" {
+		if uid, err := strconv.ParseUint(uidStr, 10, 64); err == nil {
+			filter["user_id"] = uid
+		}
+	}
+	opts := options.Find().SetSort(bson.D{{Key: "reported_at", Value: -1}}).SetLimit(200)
+	cur, err := h.Mongo.Collection("beacon_report_logs").Find(c.Request.Context(), filter, opts)
+	if err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	defer cur.Close(c.Request.Context())
+
+	var list []mongomodel.BeaconReportLog
+	if err := cur.All(c.Request.Context(), &list); err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, list)
+}
+
 func (h *BusinessHandler) CreateBeacon(c *gin.Context) {
 	var req mysql.Beacon
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -214,13 +241,53 @@ func (h *BusinessHandler) OnlinePositions(c *gin.Context) {
 	tenantID := middleware.GetTenantID(c)
 	pattern := fmt.Sprintf("t:%d:pos:latest:*", tenantID)
 	iter := h.RDB.Scan(c.Request.Context(), 0, pattern, 200).Iterator()
+	seen := map[string]bool{}
 	var positions []map[string]string
 	for iter.Next(c.Request.Context()) {
 		vals, err := h.RDB.HGetAll(c.Request.Context(), iter.Val()).Result()
 		if err == nil && len(vals) > 0 {
+			vals["is_live"] = "true"
+			if uid := vals["user_id"]; uid != "" {
+				seen[uid] = true
+			}
 			positions = append(positions, vals)
 		}
 	}
+
+	// Fallback: include each user's last recorded position from MongoDB when offline.
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"tenant_id": tenantID}}},
+		{{Key: "$sort", Value: bson.D{{Key: "recorded_at", Value: -1}}}},
+		{{Key: "$group", Value: bson.D{
+			{Key: "_id", Value: "$user_id"},
+			{Key: "doc", Value: bson.M{"$first": "$$ROOT"}},
+		}}},
+		{{Key: "$limit", Value: 100}},
+	}
+	if cur, err := h.Mongo.Collection("position_tracks").Aggregate(c.Request.Context(), pipeline); err == nil {
+		defer cur.Close(c.Request.Context())
+		var rows []struct {
+			Doc mongomodel.PositionTrack `bson:"doc"`
+		}
+		if cur.All(c.Request.Context(), &rows) == nil {
+			for _, r := range rows {
+				uidStr := strconv.FormatUint(r.Doc.UserID, 10)
+				if seen[uidStr] {
+					continue
+				}
+				positions = append(positions, map[string]string{
+					"user_id":     uidStr,
+					"source":      r.Doc.Source,
+					"latitude":    strconv.FormatFloat(r.Doc.Latitude, 'f', 6, 64),
+					"longitude":   strconv.FormatFloat(r.Doc.Longitude, 'f', 6, 64),
+					"accuracy":    strconv.FormatFloat(r.Doc.AccuracyMeters, 'f', 1, 64),
+					"recorded_at": r.Doc.RecordedAt.Format(time.RFC3339),
+					"is_live":     "false",
+				})
+			}
+		}
+	}
+
 	response.OK(c, positions)
 }
 

@@ -87,6 +87,27 @@ export interface Beacon {
   temperature_c?: number | null
 }
 
+export interface BeaconReportLog {
+  id: string
+  beacon_id: number
+  beacon_name: string
+  device_id: string
+  user_id: number
+  username: string
+  nickname: string
+  rssi: number
+  tx_power: number
+  distance_m: number
+  latitude: number
+  longitude: number
+  accuracy: number
+  battery_mv: number
+  temperature_c?: number | null
+  client_ip: string
+  reason: 'first_seen' | 'signal_change' | 'heartbeat' | string
+  reported_at: string
+}
+
 export interface PositionTrack {
   id: string
   tenant_id: number
@@ -126,4 +147,34 @@ export interface AppMessage {
   sender_id: number
   is_read: boolean
   created_at: string
+}
+
+export interface PatrolPoint {
+  id: number
+  venue_id: number
+  beacon_id: number
+  device_id: string
+  name: string
+  trigger_rssi: number
+}
+
+export interface PatrolTask {
+  id: number
+  title: string
+  assignee_id: number
+  point_ids: string
+  due_at: string
+  status: 'pending' | 'in_progress' | 'completed' | 'overdue'
+  total_points: number
+  checked_points: number
+}
+
+export interface PatrolCheckin {
+  id: number
+  task_id: number
+  point_id: number
+  user_id: number
+  device_id: string
+  rssi: number
+  checked_in_at: string
 }

@@ -79,7 +79,9 @@ class DeviceDetailPage extends StatelessWidget {
           }
 
           final beacon = location.findRegisteredBeacon(item);
-          final txPower = beacon?.txPower ?? item.measuredTxPower ?? -59;
+          final rawTx = beacon?.txPower ?? item.measuredTxPower ?? -59;
+          // Guard against uncalibrated chip/0m power values (e.g. -24 dBm).
+          final txPower = (rawTx >= -95 && rawTx <= -40) ? rawTx : -59;
           final displayName = item.isRegistered
               ? (item.registeredName ?? item.name)
               : (item.name.isNotEmpty ? item.name : '未命名蓝牙设备');

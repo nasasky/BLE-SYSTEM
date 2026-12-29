@@ -3,6 +3,9 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,7 +21,9 @@ import (
 	"go_backend/internal/middleware"
 	mongomodel "go_backend/internal/model/mongo"
 	"go_backend/internal/model/mysql"
+	"go_backend/internal/pkg/fcm"
 	"go_backend/internal/pkg/jwt"
+	"go_backend/internal/pkg/notify"
 	"go_backend/internal/pkg/response"
 )
 
@@ -27,6 +32,7 @@ type LocationHandler struct {
 	Mongo *mongo.Database
 	RDB   *redis.Client
 	Cfg   *config.Config
+	FCM   *fcm.Client
 }
 
 type appLoginReq struct {
@@ -211,15 +217,17 @@ func (h *LocationHandler) UnbindBeacon(c *gin.Context) {
 type beaconObservation struct {
 	DeviceID     string   `json:"device_id" binding:"required"`
 	RSSI         int      `json:"rssi"`
+	DistanceM    float64  `json:"distance_m"`
 	Latitude     float64  `json:"latitude"`
 	Longitude    float64  `json:"longitude"`
 	Accuracy     float64  `json:"accuracy"`
 	BatteryMv    int      `json:"battery_mv"`
 	TemperatureC *float64 `json:"temperature_c"`
+	Reason       string   `json:"reason"`
 }
 
-// ReportBeaconObservations updates latest observation snapshots without modifying
-// the registered calibration coordinates of beacons.
+// ReportBeaconObservations updates latest MySQL observation snapshots AND appends
+// detailed history records to MongoDB beacon_report_logs.
 func (h *LocationHandler) ReportBeaconObservations(c *gin.Context) {
 	var req struct {
 		Items []beaconObservation `json:"items" binding:"required,min=1"`
@@ -233,8 +241,17 @@ func (h *LocationHandler) ReportBeaconObservations(c *gin.Context) {
 	clientIP := c.ClientIP()
 	now := time.Now()
 
+	var reporter mysql.SysUser
+	_ = h.DB.Select("username, nickname").First(&reporter, userID).Error
+
+	var logs []any
 	updated := 0
 	for _, it := range req.Items {
+		var b mysql.Beacon
+		if err := h.DB.Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, it.DeviceID).First(&b).Error; err != nil {
+			continue
+		}
+
 		updates := map[string]any{
 			"last_seen_at": now,
 			"last_seen_by": userID,
@@ -252,14 +269,168 @@ func (h *LocationHandler) ReportBeaconObservations(c *gin.Context) {
 		if it.TemperatureC != nil {
 			updates["temperature_c"] = *it.TemperatureC
 		}
-		res := h.DB.Model(&mysql.Beacon{}).
-			Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, it.DeviceID).
-			Updates(updates)
-		if res.Error == nil && res.RowsAffected > 0 {
-			updated += int(res.RowsAffected)
+		if err := h.DB.Model(&mysql.Beacon{}).Where("id = ?", b.ID).Updates(updates).Error; err == nil {
+			updated++
+			h.checkAssetAlerts(c, tenantID, it, now)
+		}
+
+		tx := b.TxPower
+		if tx < -95 || tx > -40 {
+			tx = -59
+		}
+		dist := it.DistanceM
+		if dist <= 0 && it.RSSI != 0 {
+			dist = math.Pow(10, float64(tx-it.RSSI)/25.0)
+			if dist < 0.1 {
+				dist = 0.1
+			} else if dist > 99.9 {
+				dist = 99.9
+			}
+		}
+		reason := it.Reason
+		if reason == "" {
+			reason = "heartbeat"
+		}
+		logs = append(logs, mongomodel.BeaconReportLog{
+			TenantID:     tenantID,
+			BeaconID:     b.ID,
+			BeaconName:   b.Name,
+			DeviceID:     b.DeviceID,
+			UserID:       userID,
+			Username:     reporter.Username,
+			Nickname:     reporter.Nickname,
+			RSSI:         it.RSSI,
+			TxPower:      tx,
+			DistanceM:    math.Round(dist*10) / 10,
+			Latitude:     it.Latitude,
+			Longitude:    it.Longitude,
+			Accuracy:     it.Accuracy,
+			BatteryMv:    it.BatteryMv,
+			TemperatureC: it.TemperatureC,
+			ClientIP:     clientIP,
+			Reason:       reason,
+			ReportedAt:   now,
+		})
+	}
+
+	if len(logs) > 0 {
+		_, _ = h.Mongo.Collection("beacon_report_logs").InsertMany(c.Request.Context(), logs)
+	}
+	response.OK(c, gin.H{"updated": updated, "logged": len(logs)})
+}
+
+func (h *LocationHandler) checkAssetAlerts(c *gin.Context, tenantID uint64, it beaconObservation, now time.Time) {
+	var b mysql.Beacon
+	if err := h.DB.Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, it.DeviceID).First(&b).Error; err != nil {
+		return
+	}
+	// Cooldown: at most 1 alert per beacon every 30 minutes.
+	if b.LastAlertAt != nil && now.Sub(*b.LastAlertAt) < 30*time.Minute {
+		return
+	}
+
+	var alerts []string
+	if it.BatteryMv > 0 && it.BatteryMv < 2400 {
+		alerts = append(alerts, fmt.Sprintf("低电量告警：%.2fV", float64(it.BatteryMv)/1000.0))
+	}
+	if b.Latitude != 0 && b.Longitude != 0 && it.Latitude != 0 && it.Longitude != 0 && it.Accuracy > 0 && it.Accuracy < 50 {
+		dist := notify.HaversineMeters(b.Latitude, b.Longitude, it.Latitude, it.Longitude)
+		if dist > 100 {
+			alerts = append(alerts, fmt.Sprintf("疑似移位：偏离登记点约 %.0f 米", dist))
 		}
 	}
-	response.OK(c, gin.H{"updated": updated})
+	if len(alerts) == 0 {
+		return
+	}
+	_ = h.DB.Model(&mysql.Beacon{}).Where("id = ?", b.ID).Update("last_alert_at", now).Error
+	notify.Dispatch(c.Request.Context(), h.DB, h.RDB, h.FCM, &mysql.AppMessage{
+		TenantID: tenantID,
+		UserID:   0, // broadcast to tenant
+		Title:    fmt.Sprintf("信标告警：%s", b.Name),
+		Content:  strings.Join(alerts, "；"),
+		MsgType:  "alert",
+	})
+}
+
+// AutoCheckin checks the user in against any active patrol tasks matching this beacon.
+func (h *LocationHandler) AutoCheckin(c *gin.Context) {
+	var req struct {
+		DeviceID string `json:"device_id" binding:"required"`
+		RSSI     int    `json:"rssi"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	tenantID := middleware.GetTenantID(c)
+	userID := middleware.GetUserID(c)
+	now := time.Now()
+
+	var point mysql.PatrolPoint
+	if err := h.DB.Where("tenant_id = ? AND LOWER(device_id) = LOWER(?)", tenantID, req.DeviceID).First(&point).Error; err != nil {
+		response.OK(c, gin.H{"matched": false})
+		return
+	}
+	if req.RSSI < point.TriggerRSSI {
+		response.OK(c, gin.H{"matched": false, "reason": "rssi_too_weak"})
+		return
+	}
+
+	var tasks []mysql.PatrolTask
+	_ = h.DB.Where("tenant_id = ? AND assignee_id = ? AND status IN ?", tenantID, userID, []string{"pending", "in_progress", "overdue"}).Find(&tasks).Error
+
+	checkedCount := 0
+	for _, t := range tasks {
+		pointIDStr := strconv.FormatUint(point.ID, 10)
+		found := false
+		allIDs := []string{}
+		for _, p := range strings.Split(t.PointIDs, ",") {
+			trimmed := strings.TrimSpace(p)
+			if trimmed == "" {
+				continue
+			}
+			allIDs = append(allIDs, trimmed)
+			if trimmed == pointIDStr {
+				found = true
+			}
+		}
+		if !found {
+			continue
+		}
+		var exists int64
+		_ = h.DB.Model(&mysql.PatrolCheckin{}).
+			Where("tenant_id = ? AND task_id = ? AND point_id = ?", tenantID, t.ID, point.ID).
+			Count(&exists).Error
+		if exists > 0 {
+			continue
+		}
+		_ = h.DB.Create(&mysql.PatrolCheckin{
+			TenantID:    tenantID,
+			TaskID:      t.ID,
+			PointID:     point.ID,
+			UserID:      userID,
+			DeviceID:    req.DeviceID,
+			RSSI:        req.RSSI,
+			CheckedInAt: now,
+		}).Error
+		checkedCount++
+
+		var totalChecked int64
+		_ = h.DB.Model(&mysql.PatrolCheckin{}).
+			Where("tenant_id = ? AND task_id = ?", tenantID, t.ID).
+			Distinct("point_id").Count(&totalChecked).Error
+		nextStatus := "in_progress"
+		if int(totalChecked) >= len(allIDs) {
+			nextStatus = "completed"
+		}
+		_ = h.DB.Model(&mysql.PatrolTask{}).Where("id = ?", t.ID).Update("status", nextStatus).Error
+	}
+
+	response.OK(c, gin.H{
+		"matched":       checkedCount > 0,
+		"point_name":    point.Name,
+		"checked_count": checkedCount,
+	})
 }
 
 // --- Device Sync & In-App Push Messages ---

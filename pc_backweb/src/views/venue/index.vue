@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { venueApi } from '@/api/admin'
 import type { Venue } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const loading = ref(false)
 const list = ref<Venue[]>([])
@@ -17,6 +19,7 @@ const filteredList = computed(() => {
   if (!kw) return list.value
   return list.value.filter((v) => v.name.toLowerCase().includes(kw) || v.address.toLowerCase().includes(kw))
 })
+const { page, pageSize, total, pagedData } = usePagination(filteredList)
 
 async function loadData() {
   loading.value = true
@@ -76,7 +79,7 @@ onMounted(loadData)
         <el-tag type="info" effect="plain">共 {{ filteredList.length }} 个场地</el-tag>
       </div>
 
-      <el-table :data="filteredList" v-loading="loading" empty-text="暂无场地数据，点击右上角新增">
+      <el-table :data="pagedData" v-loading="loading" empty-text="暂无场地数据，点击右上角新增">
         <el-table-column prop="id" label="ID" width="80">
           <template #default="{ row }"><span class="mono-code">#{{ row.id }}</span></template>
         </el-table-column>
@@ -101,6 +104,7 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑场地' : '新增场地'" width="480px">

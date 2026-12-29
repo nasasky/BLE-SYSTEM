@@ -3,10 +3,13 @@ import { onMounted, ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { monitorApi } from '@/api/admin'
 import type { PositionTrack } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const loading = ref(false)
 const list = ref<PositionTrack[]>([])
 const userIdFilter = ref<string>('')
+const { page, pageSize, total, pagedData } = usePagination(list)
 
 async function loadData() {
   loading.value = true
@@ -39,7 +42,7 @@ onMounted(loadData)
         <el-tag type="info" effect="plain">最新 {{ list.length }} 条记录</el-tag>
       </div>
 
-      <el-table :data="list" v-loading="loading" empty-text="暂无轨迹数据">
+      <el-table :data="pagedData" v-loading="loading" empty-text="暂无轨迹数据">
         <el-table-column prop="user_id" label="用户 ID" width="100">
           <template #default="{ row }"><span class="mono-code">#{{ row.user_id }}</span></template>
         </el-table-column>
@@ -66,6 +69,7 @@ onMounted(loadData)
           <template #default="{ row }"><span class="tabular-nums">{{ row.recorded_at }}</span></template>
         </el-table-column>
       </el-table>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
     </div>
   </div>
 </template>

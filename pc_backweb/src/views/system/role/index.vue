@@ -4,9 +4,12 @@ import { ElMessage, ElMessageBox, type ElTree } from 'element-plus'
 import { Plus, Key } from '@element-plus/icons-vue'
 import { menuApi, roleApi } from '@/api/admin'
 import type { SysMenu, SysRole } from '@/types/api'
+import TablePagination from '@/components/TablePagination.vue'
+import { usePagination } from '@/composables/usePagination'
 
 const loading = ref(false)
 const roles = ref<SysRole[]>([])
+const { page, pageSize, total, pagedData } = usePagination(roles)
 const menuTree = ref<SysMenu[]>([])
 const dialogVisible = ref(false)
 const permDrawerVisible = ref(false)
@@ -88,7 +91,7 @@ onMounted(loadData)
     </div>
 
     <div class="surface-card">
-      <el-table :data="roles" v-loading="loading">
+      <el-table :data="pagedData" v-loading="loading">
         <el-table-column prop="id" label="ID" width="80">
           <template #default="{ row }"><span class="mono-code">#{{ row.id }}</span></template>
         </el-table-column>
@@ -107,6 +110,7 @@ onMounted(loadData)
           </template>
         </el-table-column>
       </el-table>
+      <TablePagination v-model:page="page" v-model:page-size="pageSize" :total="total" />
     </div>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑角色' : '新增角色'" width="440px">

@@ -18,11 +18,15 @@ func AutoMigrateAndSeed(db *gorm.DB) error {
 		&Beacon{},
 		&AppDevice{},
 		&AppMessage{},
+		&PatrolPoint{},
+		&PatrolTask{},
+		&PatrolCheckin{},
 	); err != nil {
 		return err
 	}
 
 	ensureDevicePushMenu(db)
+	ensurePatrolMenu(db)
 
 	var menuCount int64
 	if err := db.Model(&SysMenu{}).Count(&menuCount).Error; err != nil {
@@ -51,6 +55,35 @@ func ensureDevicePushMenu(db *gorm.DB) {
 		Icon:      "Bell",
 		PermCode:  "device:list",
 		Sort:      4,
+		Visible:   true,
+		Scope:     "all",
+	}
+	if err := db.Create(&menu).Error; err != nil {
+		return
+	}
+	var roles []SysRole
+	if err := db.Where("code = ?", "tenant_admin").Find(&roles).Error; err == nil {
+		for _, r := range roles {
+			_ = db.Create(&SysRoleMenu{RoleID: r.ID, MenuID: menu.ID}).Error
+		}
+	}
+}
+
+// ensurePatrolMenu idempotently adds the "巡检管理" menu for existing databases.
+func ensurePatrolMenu(db *gorm.DB) {
+	var count int64
+	if err := db.Model(&SysMenu{}).Where("path = ?", "/location/patrol").Count(&count).Error; err != nil || count > 0 {
+		return
+	}
+	menu := SysMenu{
+		ParentID:  2, // 位置业务
+		Type:      2,
+		Title:     "巡检管理",
+		Path:      "/location/patrol",
+		Component: "patrol/index",
+		Icon:      "Aim",
+		PermCode:  "patrol:list",
+		Sort:      5,
 		Visible:   true,
 		Scope:     "all",
 	}

@@ -47,8 +47,48 @@ type Beacon struct {
 	LastSeenIP     string     `gorm:"size:64" json:"last_seen_ip"`
 	BatteryMv      int        `gorm:"default:0" json:"battery_mv"`
 	TemperatureC   *float64   `json:"temperature_c"`
+	LastAlertAt    *time.Time `json:"last_alert_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// PatrolPoint links a physical BLE beacon to a named inspection checkpoint.
+type PatrolPoint struct {
+	ID          uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID    uint64    `gorm:"index;not null" json:"tenant_id"`
+	VenueID     uint64    `gorm:"index;default:0" json:"venue_id"`
+	BeaconID    uint64    `gorm:"index;not null" json:"beacon_id"`
+	DeviceID    string    `gorm:"size:128;index;not null" json:"device_id"`
+	Name        string    `gorm:"size:100;not null" json:"name"`
+	TriggerRSSI int       `gorm:"default:-75;not null" json:"trigger_rssi"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// PatrolTask assigns a list of checkpoints to a user with a deadline.
+type PatrolTask struct {
+	ID         uint64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID   uint64     `gorm:"index;not null" json:"tenant_id"`
+	Title      string     `gorm:"size:120;not null" json:"title"`
+	AssigneeID uint64     `gorm:"index;not null" json:"assignee_id"`
+	PointIDs   string     `gorm:"size:500;not null" json:"point_ids"` // comma-separated patrol_point IDs
+	DueAt      time.Time  `gorm:"index;not null" json:"due_at"`
+	Status     string     `gorm:"size:24;default:'pending';not null" json:"status"` // pending | in_progress | completed | overdue
+	AlertedAt  *time.Time `json:"alerted_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+// PatrolCheckin records an automatic BLE proximity check-in against a task checkpoint.
+type PatrolCheckin struct {
+	ID          uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	TenantID    uint64    `gorm:"index;not null" json:"tenant_id"`
+	TaskID      uint64    `gorm:"index;not null" json:"task_id"`
+	PointID     uint64    `gorm:"index;not null" json:"point_id"`
+	UserID      uint64    `gorm:"index;not null" json:"user_id"`
+	DeviceID    string    `gorm:"size:128;not null" json:"device_id"`
+	RSSI        int       `json:"rssi"`
+	CheckedInAt time.Time `json:"checked_in_at"`
 }
 
 // AppDevice stores mobile device metadata linked to a tenant user account.

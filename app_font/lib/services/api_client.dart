@@ -305,6 +305,24 @@ class ApiClient {
         .timeout(const Duration(seconds: 10));
   }
 
+  Future<Map<String, dynamic>> autoPatrolCheckin({
+    required String deviceId,
+    required int rssi,
+  }) async {
+    await ensureLoaded();
+    if (!isLoggedIn) return const {'matched': false};
+    final uri = Uri.parse('$baseUrl/patrol/checkin');
+    final resp = await http
+        .post(
+          uri,
+          headers: _authHeaders(),
+          body: jsonEncode({'device_id': deviceId, 'rssi': rssi}),
+        )
+        .timeout(const Duration(seconds: 10));
+    final body = jsonDecode(resp.body) as Map<String, dynamic>;
+    return (body['data'] as Map<String, dynamic>?) ?? const {'matched': false};
+  }
+
   Future<List<Beacon>> fetchBeacons() async {
     await ensureLoaded();
     if (!isLoggedIn) return const [];

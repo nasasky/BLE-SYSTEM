@@ -7,10 +7,11 @@ import (
 	"go_backend/internal/handler/app"
 	"go_backend/internal/middleware"
 	"go_backend/internal/pkg/db"
+	"go_backend/internal/pkg/fcm"
 )
 
-func registerAppRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clients) {
-	appHandler := &app.LocationHandler{DB: clients.MySQL, Mongo: clients.Mongo, RDB: clients.Redis, Cfg: cfg}
+func registerAppRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clients, fcmClient *fcm.Client) {
+	appHandler := &app.LocationHandler{DB: clients.MySQL, Mongo: clients.Mongo, RDB: clients.Redis, Cfg: cfg, FCM: fcmClient}
 
 	appGroup := v1.Group("/app")
 	appGroup.POST("/auth/login", appHandler.Login)
@@ -22,6 +23,7 @@ func registerAppRoutes(v1 *gin.RouterGroup, cfg *config.Config, clients *db.Clie
 		appAuth.GET("/beacons", appHandler.GetBeacons)
 		appAuth.POST("/beacons", appHandler.BindBeacon)
 		appAuth.POST("/beacons/observe", appHandler.ReportBeaconObservations)
+		appAuth.POST("/patrol/checkin", appHandler.AutoCheckin)
 		appAuth.DELETE("/beacons/:device_id", appHandler.UnbindBeacon)
 		appAuth.POST("/device/sync", appHandler.SyncDevice)
 		appAuth.GET("/messages", appHandler.ListMessages)

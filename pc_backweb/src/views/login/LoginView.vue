@@ -2,7 +2,39 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Compass, Lock, OfficeBuilding, User } from '@element-plus/icons-vue'
+import {
+  Compass,
+  Lock,
+  OfficeBuilding,
+  User,
+  Aim,
+  Box,
+  Warning,
+  Guide,
+} from '@element-plus/icons-vue'
+
+const scenarios = [
+  {
+    icon: Aim,
+    title: '园区 / 物业 / 工厂巡检',
+    desc: '信标自动打卡防作弊，实时在岗轨迹与漏检告警推送',
+  },
+  {
+    icon: Box,
+    title: '仓储 / 医疗 / 工地追踪',
+    desc: '路过自动上报位置、电量与温度，支持疑似移位告警',
+  },
+  {
+    icon: Warning,
+    title: '人员安全看护',
+    desc: '室内外连续位置追踪，异常停留、越界与低电量预警',
+  },
+  {
+    icon: Guide,
+    title: '展馆 / 商场 / 景区导览',
+    desc: '室内区域感知，靠近信标触发讲解、活动与定点通知',
+  },
+]
 import loginHero from '@/assets/login-hero.jpg'
 import { authApi } from '@/api/admin'
 import { useAuthStore } from '@/stores/auth'
@@ -57,7 +89,17 @@ async function onSubmit() {
           <span>寻迹管理平台</span>
         </div>
         <h1>室内外融合定位 · 实时感知</h1>
-        <p>GPS + BLE 蓝牙信标协同定位、轨迹追踪与 FCM 推送指挥中枢</p>
+        <p class="hero-sub">GPS + BLE 蓝牙信标协同定位、轨迹追踪与 FCM 推送指挥中枢</p>
+
+        <div class="scenario-grid">
+          <div v-for="item in scenarios" :key="item.title" class="scenario-card">
+            <div class="scenario-head">
+              <el-icon :size="15" color="#2dd4bf"><component :is="item.icon" /></el-icon>
+              <span>{{ item.title }}</span>
+            </div>
+            <div class="scenario-desc">{{ item.desc }}</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -137,9 +179,9 @@ async function onSubmit() {
 
 .hero-caption {
   position: absolute;
-  left: 48px;
-  right: 48px;
-  bottom: 48px;
+  left: 40px;
+  right: 40px;
+  bottom: 36px;
   z-index: 2;
 }
 
@@ -147,15 +189,15 @@ async function onSubmit() {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 16px;
-  font-size: 17px;
+  margin-bottom: 12px;
+  font-size: 16px;
   font-weight: 600;
   color: #e6f7f5;
 }
 
 .brand-icon {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   background: rgba(20, 184, 166, 0.22);
   border: 1px solid rgba(45, 212, 191, 0.45);
@@ -166,17 +208,47 @@ async function onSubmit() {
 }
 
 .hero-caption h1 {
-  margin: 0 0 10px;
-  font-size: 32px;
+  margin: 0 0 8px;
+  font-size: 28px;
   font-weight: 700;
   color: #f0fdfa;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
 }
 
-.hero-caption p {
-  margin: 0;
-  font-size: 14.5px;
+.hero-sub {
+  margin: 0 0 18px;
+  font-size: 13.5px;
   color: #a5c4ce;
+}
+
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scenario-card {
+  background: rgba(6, 20, 31, 0.62);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(45, 212, 191, 0.22);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.scenario-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e6f7f5;
+  margin-bottom: 4px;
+}
+
+.scenario-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9dc0ca;
 }
 
 .form-pane {
